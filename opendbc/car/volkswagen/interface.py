@@ -24,7 +24,7 @@ class CarInterface(CarInterfaceBase):
       if 0x3BA in fingerprint[0]:  # SWA_1
         ret.flags |= VolkswagenFlags.HAS_BSM.value
 
-      if 0x440 in fingerprint[0] or docs:  # Getriebe_1
+      if 0x440 in fingerprint[1] or docs:  # Getriebe_1 (on powertrain bus 1)
         ret.transmissionType = TransmissionType.automatic
       else:
         ret.transmissionType = TransmissionType.manual
