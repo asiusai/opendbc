@@ -371,6 +371,18 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertEqual(0, self.safety.safety_fwd_hook(2, aeb_msg_cam.addr))
     self.assertFalse(self._tx(no_aeb_msg))
 
+  def test_accel_with_gas_pressed(self):
+    # the car adds the driver's gas to the ACC request, so accel commands stay allowed while the pedal is pressed
+    for gas_pressed in (False, True):
+      self._rx(self._user_gas_msg(gas_pressed))
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._tx(self._accel_msg(1.0)))
+      self.assertTrue(self._tx(self._accel_msg(-1.0)))
+      self.assertFalse(self._tx(self._accel_msg(self.MAX_ACCEL + 0.1)))
+      self.safety.set_controls_allowed(False)
+      self.assertFalse(self._tx(self._accel_msg(1.0)))
+      self.assertTrue(self._tx(self._accel_msg(self.INACTIVE_ACCEL)))
+
   def test_prevent_reverse(self):
     # Note: Tesla can reverse while at a standstill if both accel_min and accel_max are negative.
     self.safety.set_controls_allowed(True)

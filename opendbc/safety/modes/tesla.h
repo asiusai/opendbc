@@ -160,6 +160,14 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
   }
 }
 
+// The car adds the driver's gas to the ACC request (DI_cruiseState OVERRIDE). Acceleration commands stay
+// allowed while the pedal is pressed, so the request does not jump when the driver releases it.
+static bool tesla_accel_checks(int desired_accel, const LongitudinalLimits limits) {
+  bool accel_valid = safety.controls_allowed && !safety_max_limit_check(desired_accel, limits.max_accel, limits.min_accel);
+  bool accel_inactive = desired_accel == limits.inactive_accel;
+  return !(accel_valid || accel_inactive);
+}
+
 static bool tesla_tx_hook(const CANPacket_t *msg) {
   const AngleSteeringLimits TESLA_STEERING_LIMITS = {
     .max_angle = 3600,  // 360 deg, EPAS faults above this
@@ -236,8 +244,8 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
       }
 
       // Don't allow any acceleration limits above the safety limits
-      const bool max_accel_violation = longitudinal_accel_checks((int)raw_accel_max, TESLA_LONG_LIMITS);
-      const bool min_accel_violation = longitudinal_accel_checks((int)raw_accel_min, TESLA_LONG_LIMITS);
+      const bool max_accel_violation = tesla_accel_checks((int)raw_accel_max, TESLA_LONG_LIMITS);
+      const bool min_accel_violation = tesla_accel_checks((int)raw_accel_min, TESLA_LONG_LIMITS);
       violation = violation || max_accel_violation || min_accel_violation;
     } else {
       // Can only send cancel longitudinal messages when not controlling longitudinal
