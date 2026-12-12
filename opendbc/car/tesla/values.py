@@ -118,6 +118,7 @@ class TeslaSafetyFlags(IntFlag):
 class TeslaFlags(IntFlag):
   LONG_CONTROL = 1
   MISSING_DAS_SETTINGS = 4
+  COOP_STEERING = 8  # driver torque moves the steering angle (Asius, set from the TeslaCoopSteering param)
 
   # deprecated flags
   # old 2-bit FW is now dashcammed
