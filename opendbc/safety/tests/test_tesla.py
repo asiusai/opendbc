@@ -432,6 +432,46 @@ class TestTeslaIgnition(common.CanIgnitionSafetyTest):
     return self.packer.make_can_msg_safety("VCFRONT_LVPowerState", bus,
                                            {"VCFRONT_LVPowerStateCounter": counter, "VCFRONT_vehiclePowerState": value})
 
+  def _gear_msg(self, gear, counter):
+    return self.packer.make_can_msg_safety("DI_systemStatus", 0, {"DI_systemStatusCounter": counter % 16, "DI_gear": gear})
+
+  def _ui_msg(self, buckled, door_open, counter):
+    return self.packer.make_can_msg_safety("UI_warning", 0, {"UI_warningCounter": counter % 16, "buckleStatus": buckled,
+                                                             "anyDoorOpen": door_open})
+
+  def _drive(self, power_state, gear, buckled=True, door_open=False):
+    # three of each msg: the gear msg is read once a power state is seen and its counter is followed
+    for counter in range(3):
+      self.safety.ignition_can_hook(self._ui_msg(buckled, door_open, counter))
+      self.safety.ignition_can_hook(self._ignition_msg(power_state, counter))
+      self.safety.ignition_can_hook(self._gear_msg(gear, counter))
+    return self.safety.get_ignition_can()
+
+  def test_wake_on_can(self):
+    for power_state in range(4):
+      self.safety.init_tests()
+      self._drive(power_state, 1)
+      self.assertEqual(power_state != 0, self.safety.wake_on_can)
+
+  def test_gear_ignition(self):
+    P, R, N, D = 1, 2, 3, 4
+    for gear in (P, R, N, D):
+      for buckled in (False, True):
+        for door_open in (False, True):
+          for power_state in (1, 2, 3):
+            self.safety.init_tests()
+            in_drive_gear = gear in (R, N, D)
+            left_in_park = gear == P and (not buckled or door_open)
+            expected = in_drive_gear or (power_state == 3 and not left_in_park)
+            self.assertEqual(expected, self._drive(power_state, gear, buckled, door_open), (gear, buckled, door_open, power_state))
+
+  def test_gear_ignored_without_tesla_power_state(self):
+    # 0x118 overlaps with other brands: without a Tesla power state it does not set ignition
+    self.safety.init_tests()
+    for counter in range(4):
+      self.safety.ignition_can_hook(self._gear_msg(4, counter))
+    self.assertFalse(self.safety.get_ignition_can())
+
 
 if __name__ == "__main__":
   unittest.main()

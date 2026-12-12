@@ -92,7 +92,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     const uint8_t hands_on_level = msg->data[4] >> 6;  // EPAS3S_handsOnLevel
     const uint8_t eac_status = msg->data[6] >> 5;  // EPAS3S_eacStatus
     const uint8_t eac_error_code = msg->data[2] >> 4;  // EPAS3S_eacErrorCode
-    const int torsion_bar_torque = (int)((((uint32_t)msg->data[2] & 0x0FU) << 8) | msg->data[3]) - 2050;  // EPAS3S_torsionBarTorque, 0.01 Nm
+    const int torsion_bar_torque = from_offset(GET_BYTES_BE(msg, 2, 2) & 0x0FFFU, 2050);  // EPAS3S_torsionBarTorque, 0.01 Nm
 
     // Disengage on normal user override, on a strong instant override torque,
     // or if high angle rate fault from user overriding extremely quickly
