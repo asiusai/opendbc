@@ -4,8 +4,8 @@
 #include "opendbc/safety/declarations.h"
 
 static uint8_t tesla_get_counter(const CANPacket_t *msg) {
-  // default: 0x257, 0x118, 0x145, 0x286, 0x311
-  // Signal: DI_speedCounter, DI_systemStatusCounter, ESP_statusCounter, DI_locStatusCounter, UI_warningCounter
+  // default: 0x257, 0x145, 0x286, 0x311
+  // Signal: DI_speedCounter, ESP_statusCounter, DI_locStatusCounter, UI_warningCounter
   uint8_t cnt = msg->data[1] & 0x0FU;
   if (msg->addr == 0x2b9U) {
     // Signal: DAS_controlCounter
@@ -27,8 +27,8 @@ static uint8_t tesla_get_counter(const CANPacket_t *msg) {
 }
 
 static uint32_t tesla_get_checksum_byte(const uint32_t addr) {
-  // default: 0x257, 0x118, 0x145, 0x286, 0x311
-  // Signal: DI_speedChecksum, DI_systemStatusChecksum, ESP_statusChecksum, DI_locStatusChecksum, UI_warningChecksum
+  // default: 0x257, 0x145, 0x286, 0x311
+  // Signal: DI_speedChecksum, ESP_statusChecksum, DI_locStatusChecksum, UI_warningChecksum
   uint32_t checksum_byte = 0U;
   if ((addr == 0x370U) || (addr == 0x2b9U) || (addr == 0x155U)) {
     // Signal: EPAS3S_sysStatusChecksum, DAS_controlChecksum, ESP_wheelRotationChecksum
@@ -101,6 +101,9 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     uint32_t raw_speed = GET_BYTES_LE(msg, 1, 2) >> 4;
     float speed = (((float)raw_speed * 0.08f) - 40.f) * KPH_TO_MS;
     UPDATE_VEHICLE_SPEED(speed);
+
+    // DI_accelPedalPressed: set whenever DI_accelPedalPos is above 0, and set longer at release
+    safety.gas_pressed = GET_BIT(msg, 34U);
   }
 
   // 2nd vehicle speed (ESP_B)
@@ -109,11 +112,6 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     uint32_t raw_esp_speed = (GET_BYTES_LE(msg, 5, 2) >> 2) & 0x3FFU;
     float esp_speed = (float)raw_esp_speed * 0.5f * KPH_TO_MS;
     speed_mismatch_check(esp_speed);
-  }
-
-  // Gas pressed
-  if (msg_matches(msg, 0x118U, 0U)) {
-    safety.gas_pressed = (msg->data[4] != 0U);
   }
 
   // Brake pressed
@@ -312,10 +310,9 @@ static safety_config tesla_init(uint16_t param) {
   static const RxCheck tesla_model3_y_rx_checks[] = {
     {.msg = {{0x2b9, 2, 8, 25U, .max_counter = 7U, .ignore_quality_flag = true}, { 0 }, { 0 }}},    // DAS_control
     {.msg = {{0x488, 2, 4, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DAS_steeringControl
-    {.msg = {{0x257, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DI_speed (speed in kph)
+    {.msg = {{0x257, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DI_speed (speed in kph, gas pedal)
     {.msg = {{0x155, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},                                // ESP_B (2nd speed in kph)
     {.msg = {{0x370, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS3S_sysStatus (steering angle)
-    {.msg = {{0x118, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DI_systemStatus (gas pedal)
     {.msg = {{0x145, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},                                // ESP_status (brakes)
     {.msg = {{0x286, 0, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DI_state (acc state)
     {.msg = {{0x311, 0, 7, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // UI_warning (blinkers, buckle switch & doors)
