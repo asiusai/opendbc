@@ -3,6 +3,8 @@
 
 #include "opendbc/safety/declarations.h"
 
+#define TESLA_STEERING_DISENGAGE_TORQUE 500  // 0.01 Nm, matches STEER_DISENGAGE_THRESHOLD
+
 static uint8_t tesla_get_counter(const CANPacket_t *msg) {
   // default: 0x257, 0x145, 0x286, 0x311
   // Signal: DI_speedCounter, ESP_statusCounter, DI_locStatusCounter, UI_warningCounter
@@ -90,9 +92,13 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     const uint8_t hands_on_level = msg->data[4] >> 6;  // EPAS3S_handsOnLevel
     const uint8_t eac_status = msg->data[6] >> 5;  // EPAS3S_eacStatus
     const uint8_t eac_error_code = msg->data[2] >> 4;  // EPAS3S_eacErrorCode
+    const int torsion_bar_torque = (int)((((uint32_t)msg->data[2] & 0x0FU) << 8) | msg->data[3]) - 2050;  // EPAS3S_torsionBarTorque, 0.01 Nm
 
-    // Disengage on normal user override, or if high angle rate fault from user overriding extremely quickly
-    safety.steering_disengage = (hands_on_level >= 3U) || ((eac_status == 0U) && (eac_error_code == 9U));
+    // Disengage on normal user override, on a strong instant override torque,
+    // or if high angle rate fault from user overriding extremely quickly
+    safety.steering_disengage = (hands_on_level >= 3U) ||
+                                (torsion_bar_torque > TESLA_STEERING_DISENGAGE_TORQUE) || (torsion_bar_torque < -TESLA_STEERING_DISENGAGE_TORQUE) ||
+                                ((eac_status == 0U) && (eac_error_code == 9U));
   }
 
   // Vehicle speed (DI_speed)
