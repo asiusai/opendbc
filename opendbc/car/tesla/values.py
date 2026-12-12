@@ -129,3 +129,4 @@ class TeslaFlags(IntFlag):
 DBC = CAR.create_dbc_map()
 
 STEER_THRESHOLD = 1
+STEER_DISENGAGE_THRESHOLD = 5.0  # Nm, instant override torque that disengages, matches the Panda safety
