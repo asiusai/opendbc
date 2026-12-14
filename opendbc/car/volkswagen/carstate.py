@@ -48,9 +48,9 @@ class CarState(CarStateBase):
 
   def update(self, can_parsers) -> structs.CarState:
     pt_cp = can_parsers[Bus.pt]
-    cam_cp = can_parsers.get(Bus.cam, pt_cp)
+    cam_cp = can_parsers[Bus.cam]
     ext_cp = pt_cp if self.CP.networkLocation == NetworkLocation.fwdCamera else cam_cp
-    alt_cp = can_parsers.get(Bus.alt, pt_cp)
+    alt_cp = can_parsers[Bus.alt]
 
     if self.CP.flags & VolkswagenFlags.PQ:
       return self.update_pq(pt_cp, cam_cp, ext_cp)
@@ -209,8 +209,11 @@ class CarState(CarStateBase):
 
     ret.cruiseState.available = bool(pt_cp.vl["Motor_5"]["MO5_GRA_Hauptsch"])
     ret.cruiseState.enabled = pt_cp.vl["Motor_2"]["MO2_Sta_GRA"] in (1, 2)
-    ret.accFaulted = pt_cp.vl["Motor_2"]["MO2_Sta_GRA"] == 3
-    ret.cruiseState.speed = 0
+    if self.CP.flags & VolkswagenFlags.NO_ACC:
+      # GRA cruise control without ACC radar: no ACC messages and no set speed
+      ret.accFaulted = pt_cp.vl["Motor_2"]["MO2_Sta_GRA"] == 3
+    else:
+      self.update_acc_pq(ret, pt_cp, ext_cp)
 
     # Update button states for turn signals and ACC controls, capture all ACC button state/config for passthrough
     ret.leftBlinker, ret.rightBlinker = self.update_blinker_from_stalk(300, pt_cp.vl["Gate_Komf_1"]["GK1_Blinker_li"],
@@ -225,6 +228,20 @@ class CarState(CarStateBase):
 
     self.frame += 1
     return ret
+
+  def update_acc_pq(self, ret: structs.CarState, pt_cp, ext_cp) -> None:
+    # Update ACC radar status.
+    self.acc_type = ext_cp.vl["ACC_System"]["ACS_Typ_ACC"]
+    if self.CP.pcmCruise:
+      ret.accFaulted = ext_cp.vl["ACC_GRA_Anzeige"]["ACA_StaACC"] in (6, 7)
+    else:
+      ret.accFaulted = pt_cp.vl["Motor_2"]["MO2_Sta_GRA"] == 3
+
+    # Update ACC setpoint. When the setpoint reads as 255, the driver has not
+    # yet established an ACC setpoint, so treat it as zero.
+    ret.cruiseState.speed = ext_cp.vl["ACC_GRA_Anzeige"]["ACA_V_Wunsch"] * CV.KPH_TO_MS
+    if ret.cruiseState.speed > 70:  # 255 kph in m/s == no current setpoint
+      ret.cruiseState.speed = 0
 
   def update_meb(self, pt_cp, cam_cp, ext_cp) -> structs.CarState:
     ret = structs.CarState()
@@ -430,6 +447,7 @@ class CarState(CarStateBase):
   def get_can_parsers_pq(CP):
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).pt),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).cam),
       Bus.alt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).alt),
     }
 

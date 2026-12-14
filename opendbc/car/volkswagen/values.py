@@ -22,16 +22,23 @@ class CanBus(CanBusBase):
     super().__init__(CP, fingerprint)
 
     self._ext = self.offset
+    self._pt, self._alt = self.offset, self.offset + 1
     if CP is not None:
       self._ext = self.offset + 2 if CP.networkLocation == NetworkLocation.gateway else self.offset
+      if CP.flags & VolkswagenFlags.PT_BUS_1:
+        self._pt, self._alt = self.offset + 1, self.offset
 
   @property
   def pt(self) -> int:
-    return self.offset + 1
+    # ADAS / Extended CAN, gateway side of the relay
+    # VolkswagenFlags.PT_BUS_1: powertrain CAN
+    return self._pt
 
   @property
   def alt(self) -> int:
-    return self.offset
+    # NetworkLocation.fwdCamera: radar-camera object fusion CAN
+    # NetworkLocation.gateway: powertrain CAN
+    return self._alt
 
   @property
   def cam(self) -> int:
@@ -212,6 +219,7 @@ class WMI(StrEnum):
 class VolkswagenSafetyFlags(IntFlag):
   LONG_CONTROL = 1
   MEB_ALT_CRC = 2
+  PQ_PT_BUS_1 = 4
 
 
 class VolkswagenFlags(IntFlag):
@@ -221,6 +229,8 @@ class VolkswagenFlags(IntFlag):
   ALT_GEAR = 32
   STOCK_KLR_PRESENT = 64
   HAS_BSM = 256  # blind spot monitoring
+  PT_BUS_1 = 512  # PQ: powertrain CAN on Panda bus 1, no relay (Golf Mk6 harness)
+  NO_ACC = 1024  # PQ: no ACC radar, the stock cruise control is GRA
 
   # Static flags
   PQ = 2
@@ -397,11 +407,17 @@ class CAR(Platforms):
     wmis={WMI.VOLKSWAGEN_USA_SUV, WMI.VOLKSWAGEN_EUROPE_CAR, WMI.VOLKSWAGEN_EUROPE_SUV},
     flags=VolkswagenFlags.MEB_GEN2,
   )
+  VOLKSWAGEN_GOLF_MK6 = VolkswagenPQPlatformConfig(
+    [],  # needs the HCA adaptation of the steering rack: tools/scripts/car/vw_pq_config.py in asiusai/openpilot
+    VolkswagenCarSpecs(wheelbase=2.58, minSteerSpeed=0, minEnableSpeed=0),
+    chassis_codes={"1K"},
+    wmis={WMI.VOLKSWAGEN_EUROPE_CAR},
+  )
   VOLKSWAGEN_JETTA_MK6 = VolkswagenPQPlatformConfig(
     [VWCarDocs("Volkswagen Jetta 2015-18")],
-    VolkswagenCarSpecs(wheelbase=2.65, minSteerSpeed=0, minEnableSpeed=0),
-    chassis_codes={"1K", "5K", "AJ"},
-    wmis={WMI.VOLKSWAGEN_MEXICO_CAR, WMI.VOLKSWAGEN_EUROPE_CAR},
+    VolkswagenCarSpecs(wheelbase=2.65, minSteerSpeed=50 * CV.KPH_TO_MS, minEnableSpeed=20 * CV.KPH_TO_MS),
+    chassis_codes={"5K", "AJ"},
+    wmis={WMI.VOLKSWAGEN_MEXICO_CAR},
   )
   VOLKSWAGEN_JETTA_MK7 = VolkswagenMQBPlatformConfig(
     [
@@ -601,13 +617,11 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
   for platform in CAR:
     valid_vin = vin_obj.wmi in platform.config.wmis and chassis_code in platform.config.chassis_codes
 
-    # PQ35 Golfs without factory ACC have no radar response. Match the known
-    # SRS firmware instead, together with the Volkswagen WMI and 1K chassis.
-    if platform == CAR.VOLKSWAGEN_JETTA_MK6 and valid_vin:
-      srs = (Ecu.srs, 0x715, None)
-      if any(version in offline_fw_versions[platform][srs] for version in live_fw_versions.get(srs[1:], [])):
+    # The Golf Mk6 has no ACC radar, and its older ECUs do not answer the UDS query: match the VIN and the airbag
+    if platform == CAR.VOLKSWAGEN_GOLF_MK6:
+      if valid_vin and any(fw in GOLF_MK6_SRS_FW for fw in live_fw_versions.get((0x715, None), [])):
         candidates.add(platform)
-        continue
+      continue
 
     valid_ecus = set()
     for ecu in offline_fw_versions[platform]:
@@ -631,6 +645,11 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
 
   return {str(c) for c in candidates}
 
+
+# Airbag firmware of the Golf Mk6 without ACC (Ecu.srs, 0x715)
+GOLF_MK6_SRS_FW = {
+  b'\xf1\x875C0959655B \xf1\x890613\xf1\x82\t00D11602--------06',
+}
 
 # These ECUs are required to match to gain a VIN match
 # TODO: do we want to check camera when we add its FW?

@@ -29,6 +29,7 @@ non_tested_cars = [
   VOLKSWAGEN.VOLKSWAGEN_CRAFTER_MK2,  # need a route from an ACC-equipped Crafter
   SUBARU.SUBARU_FORESTER_HYBRID,
   VOLKSWAGEN.PORSCHE_MACAN_MK1,
+  VOLKSWAGEN.VOLKSWAGEN_GOLF_MK6,  # Asius fork: needs the HCA adaptation of the steering rack
   HONDA.ACURA_TLX_2G,
 
   # These had their DSUs unplugged, need new routes

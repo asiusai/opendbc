@@ -50,20 +50,36 @@ static uint32_t volkswagen_pq_compute_checksum(const CANPacket_t *msg) {
 static safety_config volkswagen_pq_init(uint16_t param) {
   // Transmit of GRA_Neu is allowed on bus 0 and 2 to keep compatibility with gateway and camera integration
   static const CanMsg VOLKSWAGEN_PQ_STOCK_TX_MSGS[] = {
+    {MSG_HCA_1, 0, 5, .check_relay = true},
+    {MSG_LDW_1, 0, 8, .check_relay = true},
+    {MSG_GRA_NEU, 0, 4, .check_relay = false},
+    {MSG_GRA_NEU, 2, 4, .check_relay = false},
+  };
+
+  static const CanMsg VOLKSWAGEN_PQ_LONG_TX_MSGS[] = {
+    {MSG_HCA_1, 0, 5, .check_relay = true},
+    {MSG_LDW_1, 0, 8, .check_relay = true},
+    {MSG_ACC_SYSTEM, 0, 8, .check_relay = true},
+    {MSG_ACC_GRA_ANZEIGE, 0, 8, .check_relay = true},
+  };
+
+  static const RxCheck volkswagen_pq_rx_checks[] = {
+    {.msg = {{MSG_LENKHILFE_3, 0, 6, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{MSG_BREMSE_1, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{MSG_MOTOR_2, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{MSG_MOTOR_3, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{MSG_MOTOR_5, 0, 8, 50U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{MSG_GRA_NEU, 0, 4, 30U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+  };
+
+  static const CanMsg VOLKSWAGEN_PQ_PT_BUS_1_TX_MSGS[] = {
     {MSG_HCA_1, 1, 5, .check_relay = false},
     {MSG_LDW_1, 1, 8, .check_relay = false},
     {MSG_GRA_NEU, 1, 4, .check_relay = false},
     {MSG_GRA_NEU, 2, 4, .check_relay = false},
   };
 
-  static const CanMsg VOLKSWAGEN_PQ_LONG_TX_MSGS[] = {
-    {MSG_HCA_1, 1, 5, .check_relay = false},
-    {MSG_LDW_1, 1, 8, .check_relay = false},
-    {MSG_ACC_SYSTEM, 1, 8, .check_relay = false},
-    {MSG_ACC_GRA_ANZEIGE, 1, 8, .check_relay = false},
-  };
-
-  static const RxCheck volkswagen_pq_rx_checks[] = {
+  static const RxCheck volkswagen_pq_pt_bus_1_rx_checks[] = {
     {.msg = {{MSG_LENKHILFE_3, 1, 6, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{MSG_BREMSE_1, 1, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{MSG_MOTOR_2, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
@@ -72,21 +88,31 @@ static safety_config volkswagen_pq_init(uint16_t param) {
     {.msg = {{MSG_GRA_NEU, 1, 4, 30U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
+  // Powertrain CAN on bus 1, with no relay: a Golf Mk6 harness. No ACC radar, so no openpilot longitudinal.
+  const uint16_t FLAG_VOLKSWAGEN_PQ_PT_BUS_1 = 4;
+
   volkswagen_common_init();
+  safety_setup.volkswagen_pq_pt_bus = GET_FLAG(param, FLAG_VOLKSWAGEN_PQ_PT_BUS_1) ? 1U : 0U;
 
 #ifdef ALLOW_DEBUG
-  safety_setup.volkswagen_longitudinal = GET_FLAG(param, FLAG_VOLKSWAGEN_LONG_CONTROL);
-#else
-  SAFETY_UNUSED(param);
+  safety_setup.volkswagen_longitudinal = GET_FLAG(param, FLAG_VOLKSWAGEN_LONG_CONTROL) && (safety_setup.volkswagen_pq_pt_bus == 0U);
 #endif
-  return safety_setup.volkswagen_longitudinal ? BUILD_SAFETY_CFG(volkswagen_pq_rx_checks, VOLKSWAGEN_PQ_LONG_TX_MSGS) : \
-                                   BUILD_SAFETY_CFG(volkswagen_pq_rx_checks, VOLKSWAGEN_PQ_STOCK_TX_MSGS);
+
+  safety_config ret;
+  if (safety_setup.volkswagen_pq_pt_bus == 1U) {
+    ret = BUILD_SAFETY_CFG(volkswagen_pq_pt_bus_1_rx_checks, VOLKSWAGEN_PQ_PT_BUS_1_TX_MSGS);
+  } else if (safety_setup.volkswagen_longitudinal) {
+    ret = BUILD_SAFETY_CFG(volkswagen_pq_rx_checks, VOLKSWAGEN_PQ_LONG_TX_MSGS);
+  } else {
+    ret = BUILD_SAFETY_CFG(volkswagen_pq_rx_checks, VOLKSWAGEN_PQ_STOCK_TX_MSGS);
+  }
+  return ret;
 }
 
 static void volkswagen_pq_rx_hook(const CANPacket_t *msg) {
   // Update in-motion state from speed value.
   // Signal: Bremse_1.BR1_Rad_kmh
-  if (msg_matches(msg, MSG_BREMSE_1, 1U)) {
+  if (msg_matches(msg, MSG_BREMSE_1, safety_setup.volkswagen_pq_pt_bus)) {
     uint32_t speed = GET_BYTES_LE(msg, 2, 2) >> 1;
     safety.vehicle_moving = speed > 0U;
   }
@@ -94,13 +120,13 @@ static void volkswagen_pq_rx_hook(const CANPacket_t *msg) {
   // Update driver input torque samples
   // Signal: Lenkhilfe_3.LH3_LM (absolute torque)
   // Signal: Lenkhilfe_3.LH3_LMSign (direction)
-  if (msg_matches(msg, MSG_LENKHILFE_3, 1U)) {
+  if (msg_matches(msg, MSG_LENKHILFE_3, safety_setup.volkswagen_pq_pt_bus)) {
     int torque_driver_new = sign_magnitude(GET_BYTES_LE(msg, 2, 2) & 0x3FFU, GET_BIT(msg, 26U));
     update_sample(&safety.torque_driver, torque_driver_new);
   }
 
   if (safety_setup.volkswagen_longitudinal) {
-    if (msg_matches(msg, MSG_MOTOR_5, 1U)) {
+    if (msg_matches(msg, MSG_MOTOR_5, safety_setup.volkswagen_pq_pt_bus)) {
       // ACC main switch on is a prerequisite to enter controls, exit controls immediately on main switch off
       // Signal: Motor_5.MO5_GRA_Hauptsch
       safety.acc_main_on = GET_BIT(msg, 50U);
@@ -109,14 +135,14 @@ static void volkswagen_pq_rx_hook(const CANPacket_t *msg) {
       }
     }
 
-    if (msg_matches(msg, MSG_GRA_NEU, 1U)) {
+    if (msg_matches(msg, MSG_GRA_NEU, safety_setup.volkswagen_pq_pt_bus)) {
       // If ACC main switch is on, enter controls on falling edge of Set or Resume
       // Signal: GRA_Neu.GRA_Neu_Setzen
       // Signal: GRA_Neu.GRA_Neu_Recall
       volkswagen_set_resume_check(GET_BIT(msg, 16U), GET_BIT(msg, 17U));
     }
   } else {
-    if (msg_matches(msg, MSG_MOTOR_2, 1U)) {
+    if (msg_matches(msg, MSG_MOTOR_2, safety_setup.volkswagen_pq_pt_bus)) {
       // Enter controls on rising edge of stock ACC, exit controls if stock ACC disengages
       // Signal: Motor_2.MO2_Sta_GRA
       uint8_t acc_status = msg->data[2] >> 6;
@@ -127,17 +153,17 @@ static void volkswagen_pq_rx_hook(const CANPacket_t *msg) {
 
   // Always exit controls on rising edge of Cancel, override Set/Resume if present simultaneously
   // Signal: GRA_Neu.GRA_Abbrechen
-  if (msg_matches(msg, MSG_GRA_NEU, 1U) && GET_BIT(msg, 9U)) {
+  if (msg_matches(msg, MSG_GRA_NEU, safety_setup.volkswagen_pq_pt_bus) && GET_BIT(msg, 9U)) {
     exit_controls();
   }
 
   // Signal: Motor_3.MO3_Pedalwert
-  if (msg_matches(msg, MSG_MOTOR_3, 1U)) {
+  if (msg_matches(msg, MSG_MOTOR_3, safety_setup.volkswagen_pq_pt_bus)) {
     safety.gas_pressed = msg->data[2] != 0U;
   }
 
   // Signal: Motor_2.MO2_BLS
-  if (msg_matches(msg, MSG_MOTOR_2, 1U)) {
+  if (msg_matches(msg, MSG_MOTOR_2, safety_setup.volkswagen_pq_pt_bus)) {
     safety.brake_pressed = GET_BIT(msg, 16U);
   }
 }

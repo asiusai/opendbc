@@ -389,6 +389,7 @@ typedef struct {
 
   bool volkswagen_longitudinal;
   bool volkswagen_meb_alt_crc;
+  uint32_t volkswagen_pq_pt_bus;     // PQ powertrain CAN bus: 1 on a Golf Mk6 harness without a relay
 } SafetySetup;
 
 typedef struct {

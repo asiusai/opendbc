@@ -15,7 +15,8 @@ MSG_LDW_1 = 0x5BE             # TX by OP, Lane line recognition and text alerts
 class TestVolkswagenPqSafetyBase(common.CarSafetyTest, common.DriverTorqueSteeringSafetyTest):
   DBC = "vw_pq"
 
-  RELAY_MALFUNCTION_ADDRS = {}
+  RELAY_MALFUNCTION_ADDRS = {0: (MSG_HCA_1, MSG_LDW_1)}
+  PT_BUS = 0
 
   MAX_RATE_UP = 6
   MAX_RATE_DOWN = 10
@@ -28,7 +29,7 @@ class TestVolkswagenPqSafetyBase(common.CarSafetyTest, common.DriverTorqueSteeri
   # Ego speed (Bremse_1)
   def _speed_msg(self, speed):
     values = {"BR1_Rad_kmh": speed}
-    return self.packer.make_can_msg_safety("Bremse_1", 1, values)
+    return self.packer.make_can_msg_safety("Bremse_1", self.PT_BUS, values)
 
   # Brake light switch (shared message Motor_2)
   def _user_brake_msg(self, brake):
@@ -42,34 +43,34 @@ class TestVolkswagenPqSafetyBase(common.CarSafetyTest, common.DriverTorqueSteeri
   # Acceleration request to drivetrain coordinator
   def _accel_msg(self, accel):
     values = {"ACS_Sollbeschl": accel}
-    return self.packer.make_can_msg_safety("ACC_System", 1, values)
+    return self.packer.make_can_msg_safety("ACC_System", 0, values)
 
   # Driver steering input torque
   def _torque_driver_msg(self, torque):
     values = {"LH3_LM": abs(torque), "LH3_LMSign": torque < 0}
-    return self.packer.make_can_msg_safety("Lenkhilfe_3", 1, values)
+    return self.packer.make_can_msg_safety("Lenkhilfe_3", self.PT_BUS, values)
 
   # openpilot steering output torque
   def _torque_cmd_msg(self, torque, steer_req=1, hca_status=7):
     values = {"LM_Offset": abs(torque), "LM_OffSign": torque < 0, "HCA_Status": hca_status if steer_req else 3}
-    return self.packer.make_can_msg_safety("HCA_1", 1, values)
+    return self.packer.make_can_msg_safety("HCA_1", self.PT_BUS, values)
 
   # ACC engagement and brake light switch status
   # Called indirectly for compatibility with common.py tests
   def _motor_2_msg(self, brake_pressed=False, cruise_engaged=False):
     values = {"MO2_BLS": brake_pressed,
               "MO2_Sta_GRA": cruise_engaged}
-    return self.packer.make_can_msg_safety("Motor_2", 1, values)
+    return self.packer.make_can_msg_safety("Motor_2", self.PT_BUS, values)
 
   # ACC main switch status
   def _motor_5_msg(self, main_switch=False):
     values = {"MO5_GRA_Hauptsch": main_switch}
-    return self.packer.make_can_msg_safety("Motor_5", 1, values)
+    return self.packer.make_can_msg_safety("Motor_5", self.PT_BUS, values)
 
   # Driver throttle input (Motor_3)
   def _user_gas_msg(self, gas):
     values = {"MO3_Pedalwert": gas}
-    return self.packer.make_can_msg_safety("Motor_3", 1, values)
+    return self.packer.make_can_msg_safety("Motor_3", self.PT_BUS, values)
 
   # Cruise control buttons (GRA_Neu)
   def _button_msg(self, _set=False, resume=False, cancel=False, bus=2):
@@ -80,16 +81,16 @@ class TestVolkswagenPqSafetyBase(common.CarSafetyTest, common.DriverTorqueSteeri
     # Disable on rising edge of cancel button
     self._rx(self._motor_5_msg(main_switch=True))
     self.safety.set_controls_allowed(1)
-    self._rx(self._button_msg(cancel=True, bus=1))
+    self._rx(self._button_msg(cancel=True, bus=self.PT_BUS))
     self.assertFalse(self.safety.get_controls_allowed(), "controls allowed after cancel")
 
 
 class TestVolkswagenPqStockSafety(TestVolkswagenPqSafetyBase):
-  # Transmit of GRA_Neu is allowed on bus 1 and 2 to keep compatibility with gateway and camera integration
+  # Transmit of GRA_Neu is allowed on bus 0 and 2 to keep compatibility with gateway and camera integration
   SAFETY_MODEL = CarParams.SafetyModel.volkswagenPq
 
-  TX_MSGS = [[MSG_HCA_1, 1], [MSG_GRA_NEU, 1], [MSG_GRA_NEU, 2], [MSG_LDW_1, 1]]
-  FWD_BLACKLISTED_ADDRS = {}
+  TX_MSGS = [[MSG_HCA_1, 0], [MSG_GRA_NEU, 0], [MSG_GRA_NEU, 2], [MSG_LDW_1, 0]]
+  FWD_BLACKLISTED_ADDRS = {2: [MSG_HCA_1, MSG_LDW_1]}
 
   def test_spam_cancel_safety_check(self):
     self.safety.set_controls_allowed(0)
@@ -103,7 +104,7 @@ class TestVolkswagenPqStockSafety(TestVolkswagenPqSafetyBase):
   def test_cruise_states(self):
     for state in range(4):
       self._rx(self._pcm_status_msg(False))
-      self._rx(self.packer.make_can_msg_safety("Motor_2", 1, {"MO2_Sta_GRA": state}))
+      self._rx(self.packer.make_can_msg_safety("Motor_2", self.PT_BUS, {"MO2_Sta_GRA": state}))
       self.assertEqual(state in (1, 2), self.safety.get_controls_allowed())
 
 
@@ -111,9 +112,9 @@ class TestVolkswagenPqLongSafety(TestVolkswagenPqSafetyBase, common.Longitudinal
   SAFETY_MODEL = CarParams.SafetyModel.volkswagenPq
   SAFETY_PARAM = VolkswagenSafetyFlags.LONG_CONTROL
 
-  TX_MSGS = [[MSG_HCA_1, 1], [MSG_LDW_1, 1], [MSG_ACC_SYSTEM, 1], [MSG_ACC_GRA_ANZEIGE, 1]]
-  FWD_BLACKLISTED_ADDRS = {}
-  RELAY_MALFUNCTION_ADDRS = {}
+  TX_MSGS = [[MSG_HCA_1, 0], [MSG_LDW_1, 0], [MSG_ACC_SYSTEM, 0], [MSG_ACC_GRA_ANZEIGE, 0]]
+  FWD_BLACKLISTED_ADDRS = {2: [MSG_HCA_1, MSG_LDW_1, MSG_ACC_SYSTEM, MSG_ACC_GRA_ANZEIGE]}
+  RELAY_MALFUNCTION_ADDRS = {0: (MSG_HCA_1, MSG_LDW_1, MSG_ACC_SYSTEM, MSG_ACC_GRA_ANZEIGE)}
   INACTIVE_ACCEL = 3.01
 
   # stock cruise controls are entirely bypassed under openpilot longitudinal control
@@ -131,14 +132,14 @@ class TestVolkswagenPqLongSafety(TestVolkswagenPqSafetyBase, common.Longitudinal
       # ACC main switch must be on, engage on falling edge
       self.safety.set_controls_allowed(0)
       self._rx(self._motor_5_msg(main_switch=False))
-      self._rx(self._button_msg(_set=(button == "set"), resume=(button == "resume"), bus=1))
-      self._rx(self._button_msg(bus=1))
+      self._rx(self._button_msg(_set=(button == "set"), resume=(button == "resume"), bus=0))
+      self._rx(self._button_msg(bus=0))
       self.assertFalse(self.safety.get_controls_allowed(), f"controls allowed on {button} with main switch off")
       self._rx(self._motor_5_msg(main_switch=True))
-      self._rx(self._button_msg(_set=(button == "set"), resume=(button == "resume"), bus=1))
-      self._rx(self._button_msg(_set=(button == "set"), resume=(button == "resume"), bus=1))
+      self._rx(self._button_msg(_set=(button == "set"), resume=(button == "resume"), bus=0))
+      self._rx(self._button_msg(_set=(button == "set"), resume=(button == "resume"), bus=0))
       self.assertFalse(self.safety.get_controls_allowed(), f"controls allowed on {button} rising edge")
-      self._rx(self._button_msg(bus=1))
+      self._rx(self._button_msg(bus=0))
       self.assertTrue(self.safety.get_controls_allowed(), f"controls not allowed on {button} falling edge")
 
   def test_main_switch(self):
@@ -154,6 +155,31 @@ class TestVolkswagenPqLongSafety(TestVolkswagenPqSafetyBase, common.Longitudinal
     for enabled_status in (5, 7):
       self.assertTrue(self._tx(self._torque_cmd_msg(self.MAX_RATE_UP, steer_req=1, hca_status=enabled_status)),
                       f"torque cmd rejected with {enabled_status=}")
+
+
+class TestVolkswagenPqPtBus1StockSafety(TestVolkswagenPqStockSafety):
+  # Powertrain CAN on bus 1 with no relay: Golf Mk6 harness
+  SAFETY_PARAM = VolkswagenSafetyFlags.PQ_PT_BUS_1
+  PT_BUS = 1
+
+  TX_MSGS = [[MSG_HCA_1, 1], [MSG_GRA_NEU, 1], [MSG_GRA_NEU, 2], [MSG_LDW_1, 1]]
+  FWD_BLACKLISTED_ADDRS = {}
+  RELAY_MALFUNCTION_ADDRS = {}
+
+  def test_no_longitudinal(self):
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, VolkswagenSafetyFlags.PQ_PT_BUS_1 | VolkswagenSafetyFlags.LONG_CONTROL)
+    self.safety.init_tests()
+    self.safety.set_controls_allowed(1)
+    self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACC_System", 1, {"ACS_Sollbeschl": 0})))
+    self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACC_System", 0, {"ACS_Sollbeschl": 0})))
+    self.assertTrue(self._tx(self._torque_cmd_msg(0)))
+
+  def test_bus_0_is_ignored(self):
+    self.safety.set_controls_allowed(1)
+    self._rx(self.packer.make_can_msg_safety("Motor_2", 0, {"MO2_BLS": 1}))
+    self.assertTrue(self.safety.get_controls_allowed())
+    self._rx(self._user_brake_msg(True))
+    self.assertFalse(self.safety.get_controls_allowed())
 
 
 if __name__ == "__main__":

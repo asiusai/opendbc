@@ -24,7 +24,18 @@ class CarInterface(CarInterfaceBase):
       if 0x3BA in fingerprint[0]:  # SWA_1
         ret.flags |= VolkswagenFlags.HAS_BSM.value
 
-      if 0x440 in fingerprint[1] or docs:  # Getriebe_1 (on powertrain bus 1)
+      # Powertrain CAN on bus 1 only: a harness without a relay (Golf Mk6)
+      pt_bus = 0
+      if 0xD0 in fingerprint[1] and 0xD0 not in fingerprint[0]:  # Lenkhilfe_3
+        ret.flags |= VolkswagenFlags.PT_BUS_1.value
+        safety_configs[0].safetyParam |= VolkswagenSafetyFlags.PQ_PT_BUS_1.value
+        pt_bus = 1
+
+      # No ACC radar: the car has only the GRA cruise control
+      if not docs and not any(0x368 in msgs for msgs in fingerprint.values()):  # ACC_System
+        ret.flags |= VolkswagenFlags.NO_ACC.value
+
+      if 0x440 in fingerprint[pt_bus] or docs:  # Getriebe_1
         ret.transmissionType = TransmissionType.automatic
       else:
         ret.transmissionType = TransmissionType.manual
@@ -123,7 +134,8 @@ class CarInterface(CarInterfaceBase):
       ret.openpilotLongitudinalControl = True
       ret.longitudinalActuatorDelay = 0.3
     else:
-      ret.alphaLongitudinalAvailable = ret.networkLocation == NetworkLocation.gateway or docs
+      ret.alphaLongitudinalAvailable = (ret.networkLocation == NetworkLocation.gateway or docs) and \
+                                       not ret.flags & (VolkswagenFlags.PT_BUS_1 | VolkswagenFlags.NO_ACC)
       if alpha_long:
         ret.openpilotLongitudinalControl = True
         safety_configs[0].safetyParam |= VolkswagenSafetyFlags.LONG_CONTROL.value
