@@ -2,10 +2,12 @@ import random
 import re
 import unittest
 
-from opendbc.car import DT_CTRL
+from opendbc.car import DT_CTRL, gen_empty_fingerprint
 from opendbc.car.structs import CarParams
 from opendbc.car.volkswagen.carcontroller import HCAMitigation
-from opendbc.car.volkswagen.values import CAR, CarControllerParams as CCP, WMI, match_fw_to_car_fuzzy
+from opendbc.car.volkswagen.interface import CarInterface
+from opendbc.car.volkswagen.values import CAR, CanBus, CarControllerParams as CCP, VolkswagenFlags, VolkswagenSafetyFlags, WMI, \
+                                         match_fw_to_car_fuzzy
 from opendbc.car.volkswagen.fingerprints import FW_VERSIONS
 
 Ecu = CarParams.Ecu
@@ -57,6 +59,8 @@ class TestVolkswagenPlatformConfigs(unittest.TestCase):
     all_radar_fw = list({fw for ecus in FW_VERSIONS.values() for fw in ecus[Ecu.fwdRadar, 0x757, None]})
 
     for platform in CAR:
+      if platform == CAR.VOLKSWAGEN_GOLF_MK6:
+        continue  # matched by the airbag firmware: test_golf_mk6_fuzzy_fingerprinting
       with self.subTest(platform=platform.name):
         for wmi in WMI:
           for chassis_code in platform.config.chassis_codes | {"00"}:
@@ -76,9 +80,38 @@ class TestVolkswagenPlatformConfigs(unittest.TestCase):
               expected_matches = {platform} if should_match else set()
               assert expected_matches == matches, "Bad match"
 
-  def test_pq35_golf_without_radar_fingerprinting(self):
+  def test_golf_mk6_fuzzy_fingerprinting(self):
     srs_fw = b'\xf1\x875C0959655B \xf1\x890613\xf1\x82\t00D11602--------06'
-    live_fws = {(0x715, None): [srs_fw]}
+    assert match_fw_to_car_fuzzy({(0x715, None): {srs_fw}}, "WVWZZZ1KZCP061936", FW_VERSIONS) == {CAR.VOLKSWAGEN_GOLF_MK6}
+    assert match_fw_to_car_fuzzy({(0x715, None): {srs_fw}}, "WVWZZZ00ZCP061936", FW_VERSIONS) == set()
+    assert match_fw_to_car_fuzzy({(0x715, None): {b'\xf1\x875C0959655M \xf1\x890726'}}, "WVWZZZ1KZCP061936", FW_VERSIONS) == set()
 
-    assert match_fw_to_car_fuzzy(live_fws, "WVWZZZ1KZCP061936", FW_VERSIONS) == {CAR.VOLKSWAGEN_JETTA_MK6}
-    assert match_fw_to_car_fuzzy(live_fws, "WVWZZZ00ZCP061936", FW_VERSIONS) == set()
+
+class TestVolkswagenPqWiring(unittest.TestCase):
+  # Lenkhilfe_3, Bremse_1, Motor_2, Getriebe_1
+  PT_MSGS = {0xD0: 6, 0x1A0: 8, 0x288: 8, 0x440: 8}
+
+  def get_params(self, platform, fingerprint):
+    return CarInterface.get_params(platform, fingerprint, [], alpha_long=False, is_release=False, docs=False)
+
+  def test_stock_pq_wiring(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0] = dict(self.PT_MSGS)
+    fingerprint[2] = {0x368: 8}  # ACC_System from the radar
+    CP = self.get_params(CAR.VOLKSWAGEN_JETTA_MK6, fingerprint)
+    assert not CP.flags & (VolkswagenFlags.PT_BUS_1 | VolkswagenFlags.NO_ACC)
+    assert CP.safetyConfigs[0].safetyParam == 0
+    assert (CanBus(CP).pt, CanBus(CP).alt) == (0, 1)
+    assert CP.minSteerSpeed > 0
+
+  def test_golf_mk6_wiring(self):
+    # Powertrain CAN on bus 1 only, no ACC radar
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[1] = dict(self.PT_MSGS)
+    CP = self.get_params(CAR.VOLKSWAGEN_GOLF_MK6, fingerprint)
+    assert CP.flags & VolkswagenFlags.PT_BUS_1 and CP.flags & VolkswagenFlags.NO_ACC
+    assert CP.safetyConfigs[0].safetyParam == VolkswagenSafetyFlags.PQ_PT_BUS_1
+    assert (CanBus(CP).pt, CanBus(CP).alt) == (1, 0)
+    assert not CP.alphaLongitudinalAvailable
+    assert CP.transmissionType == CarParams.TransmissionType.automatic
+    assert CP.minSteerSpeed == 0
