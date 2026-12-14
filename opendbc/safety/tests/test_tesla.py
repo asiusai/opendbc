@@ -465,6 +465,33 @@ class TestTeslaIgnition(common.CanIgnitionSafetyTest):
             expected = in_drive_gear or (power_state == 3 and not left_in_park)
             self.assertEqual(expected, self._drive(power_state, gear, buckled, door_open), (gear, buckled, door_open, power_state))
 
+  def test_unknown_gear(self):
+    # no gear (0) and SNA (7) are neither a drive gear nor Park: the power state decides
+    for gear in (0, 5, 7):
+      for power_state in (1, 3):
+        self.safety.init_tests()
+        self.assertEqual(power_state == 3, self._drive(power_state, gear), (gear, power_state))
+
+  def test_gear_counter_skipped(self):
+    self.safety.init_tests()
+    self.assertTrue(self._drive(1, 4))
+    # a skipped counter is not read, the next one is
+    self.safety.ignition_can_hook(self._gear_msg(1, 5))
+    self.assertTrue(self.safety.get_ignition_can())
+    self.safety.ignition_can_hook(self._gear_msg(1, 6))
+    self.assertFalse(self.safety.get_ignition_can())
+
+  def test_ui_counter_skipped(self):
+    self.safety.init_tests()
+    self.assertTrue(self._drive(3, 1))
+    # a skipped counter is not read, the next one is
+    self.safety.ignition_can_hook(self._ui_msg(False, False, 5))
+    self.safety.ignition_can_hook(self._ignition_msg(3, 3))
+    self.assertTrue(self.safety.get_ignition_can())
+    self.safety.ignition_can_hook(self._ui_msg(False, False, 6))
+    self.safety.ignition_can_hook(self._ignition_msg(3, 4))
+    self.assertFalse(self.safety.get_ignition_can())
+
   def test_gear_ignored_without_tesla_power_state(self):
     # 0x118 overlaps with other brands: without a Tesla power state it does not set ignition
     self.safety.init_tests()
