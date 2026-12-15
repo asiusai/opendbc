@@ -102,6 +102,12 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
             self.safety.set_desired_angle_last(sign * last)
             self.assertEqual(not over, self._tx(self._angle_cmd_msg(sign * (limit + over) / self.DEG_TO_CAN, True)))
 
+  def test_non_zero_torque_factor_blocked_when_disengaged(self):
+    self.safety.set_controls_allowed(False)
+    for factor in (1, 50, 99, 100, 127):
+      msg = self.packer.make_can_msg_safety("LANE_KEEP_ASSIST", self.MAIN_BUS, {"SET_ANGLE": 0, "TORQUE_FACTOR": factor})
+      self.assertFalse(self._tx(msg), f"TORQUE_FACTOR={factor} must be blocked when disengaged")
+
 
 class TestPsaIgnition(common.CanIgnitionSafetyTest):
   IGNITION_VALUES = range(4)
