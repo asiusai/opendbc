@@ -146,7 +146,8 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
   bool tx = true;
 
   // steering
-  const unsigned int steer_addr = (safety_setup.hyundai_canfd_lka_steer_msg && !safety_setup.hyundai_longitudinal) ? hyundai_canfd_get_lka_addr() : 0x12aU;
+  const unsigned int lka_addr = hyundai_canfd_get_lka_addr();
+  const unsigned int steer_addr = (safety_setup.hyundai_canfd_lka_steer_msg && !safety_setup.hyundai_longitudinal) ? lka_addr : 0x12aU;
   if (msg->addr == steer_addr) {
     int desired_torque = from_offset((GET_BYTES_LE(msg, 5, 2) >> 1U) & 0x7FFU, 1024);
     bool steer_req = GET_BIT(msg, 52U);
@@ -154,6 +155,16 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
     if (steer_torque_cmd_checks(desired_torque, steer_req, HYUNDAI_CANFD_STEERING_LIMITS)) {
       tx = false;
     }
+  } else if (safety_setup.hyundai_canfd_lka_steer_msg && (msg->addr == lka_addr)) {
+    // When longitudinal is enabled on LKA-steer cars, LFA (0x12a) owns the rate-limit state;
+    // still gate LKAS (0x50/0x110) on controls_allowed and max_torque.
+    int desired_torque = from_offset((GET_BYTES_LE(msg, 5, 2) >> 1U) & 0x7FFU, 1024);
+    bool steer_req = GET_BIT(msg, 52U);
+    if ((!safety.controls_allowed && ((desired_torque != 0) || steer_req)) ||
+        safety_max_limit_check(desired_torque, HYUNDAI_CANFD_STEERING_LIMITS.max_torque, -HYUNDAI_CANFD_STEERING_LIMITS.max_torque)) {
+      tx = false;
+    }
+  } else {
   }
 
   // cruise buttons check

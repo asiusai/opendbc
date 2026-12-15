@@ -499,6 +499,17 @@ class TestTeslaIgnition(common.CanIgnitionSafetyTest):
       self.safety.ignition_can_hook(self._gear_msg(4, counter))
     self.assertFalse(self.safety.get_ignition_can())
 
+  def test_power_off_clears_gear(self):
+    # Transitioning directly to VEHICLE_POWER_STATE_OFF must clear stale drive gear and ignition
+    self.safety.init_tests()
+    self.assertTrue(self._drive(3, 4))
+    self.safety.ignition_can_hook(self._ignition_msg(0, 3))
+    self.assertFalse(self.safety.wake_on_can)
+    self.assertFalse(self.safety.get_ignition_can())
+    # Further OFF frames must keep ignition off even without a Park frame
+    self.safety.ignition_can_hook(self._ignition_msg(0, 4))
+    self.assertFalse(self.safety.get_ignition_can())
+
 
 if __name__ == "__main__":
   unittest.main()

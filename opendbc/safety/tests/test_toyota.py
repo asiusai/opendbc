@@ -272,6 +272,13 @@ class TestToyotaAltBrakeSafety(TestToyotaSafetyTorque):
   def test_lta_steer_cmd(self):
     self.skipTest("new_mc DBC has no STEERING_LTA")
 
+  def test_lta_with_alt_brake(self):
+    # Verify LTA | ALT_BRAKE installs the 0x224 brake RX check and disengages on brake press
+    self.safety.set_safety_hooks(CarParams.SafetyModel.toyota, self.EPS_SCALE | ToyotaSafetyFlags.LTA | ToyotaSafetyFlags.ALT_BRAKE)
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._rx(self._user_brake_msg(True)))
+    self.assertFalse(self.safety.get_controls_allowed())
+
 
 class TestToyotaStockLongitudinalBase(TestToyotaSafetyBase):
 

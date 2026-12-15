@@ -83,13 +83,26 @@ class TestVolkswagenMebSafetyBase(common.CarSafetyTest, common.CurvatureSteering
     self._set_prev_desired_power(max_power - 1)
     self.assertFalse(self._tx(self._curvature_cmd_msg(0, steer_req=False, power=max_power)))
 
-    # When controls are not allowed, steer_req=True is gated only by the power check:
-    # steady or rising power is disallowed, but a strictly decreasing power (steering
-    # wind-down at disengagement) is permitted so the EPS torque authority ramps to zero
+    # When controls are not allowed, steady or rising power is disallowed and resets steer_power_last,
+    # while strictly decreasing power (wind-down after engagement) is permitted within curvature limits.
     self._set_prev_desired_power(max_power - 1)
     self.assertFalse(self._tx(self._curvature_cmd_msg(0, steer_req=True, power=max_power)))      # rising power
+    self.assertFalse(self._tx(self._curvature_cmd_msg(0, steer_req=True, power=max_power - 1)))  # poisoned winddown blocked
+
+    self._set_prev_desired_power(max_power)
     self.assertFalse(self._tx(self._curvature_cmd_msg(0, steer_req=True, power=max_power)))      # steady power
+
+    self._set_prev_desired_power(max_power)
     self.assertTrue(self._tx(self._curvature_cmd_msg(0, steer_req=True, power=max_power - 1)))   # decreasing power
+
+    # Curvature cap must still be enforced during disengaged wind-down
+    self._set_prev_desired_power(max_power)
+    self.assertFalse(self._tx(self._curvature_cmd_msg(self.MAX_CURVATURE_TEST + 0.01, steer_req=True, power=max_power - 1)))
+
+    # From cold start (steer_power_last == 0), rejected high power cannot allow subsequent lower power
+    self._set_prev_desired_power(0)
+    self.assertFalse(self._tx(self._curvature_cmd_msg(0, steer_req=True, power=max_power)))
+    self.assertFalse(self._tx(self._curvature_cmd_msg(0, steer_req=True, power=max_power - 1)))
 
   def _speed_msg(self, speed: float):
     spd_kph = speed * 3.6

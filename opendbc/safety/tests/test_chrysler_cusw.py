@@ -55,8 +55,9 @@ class TestChryslerCuswSafety(common.CarSafetyTest, common.MotorTorqueSteeringSaf
       # resume only while controls allowed
       self.assertEqual(controls_allowed, self._tx(self._button_msg(resume=True)))
 
-      # can always cancel
+      # can always cancel, unless resume is also set while disengaged
       self.assertTrue(self._tx(self._button_msg(cancel=True)))
+      self.assertEqual(controls_allowed, self._tx(self._button_msg(cancel=True, resume=True)))
 
 
 if __name__ == "__main__":

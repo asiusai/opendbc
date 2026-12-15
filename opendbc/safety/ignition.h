@@ -94,9 +94,12 @@ void ignition_can_hook(const CANPacket_t *msg) {
       // VCFRONT_LVPowerState->VCFRONT_vehiclePowerState
       uint8_t power_state = (msg->data[0] >> 5U) & 0x3U;
       tesla_power_drive = power_state == 0x3U;  // VEHICLE_POWER_STATE_DRIVE=3
-      tesla_ignition_update();
       wake_on_can = power_state != 0x0U;  // not VEHICLE_POWER_STATE_OFF
       wake_on_can_cnt = 0U;
+      if (!wake_on_can) {
+        tesla_gear = 0U;
+      }
+      tesla_ignition_update();
     }
     prev_counter_tesla = counter;
   }
