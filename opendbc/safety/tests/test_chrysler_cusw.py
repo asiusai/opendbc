@@ -18,8 +18,8 @@ class TestChryslerCuswSafety(common.CarSafetyTest, common.MotorTorqueSteeringSaf
   MAX_RT_DELTA = 150
   MAX_TORQUE_ERROR = 80
 
-  def _button_msg(self, cancel=False, resume=False):
-    values = {"ACC_Cancel": cancel, "ACC_Resume": resume}
+  def _button_msg(self, cancel=False, resume=False, **extra):
+    values = {"ACC_Cancel": cancel, "ACC_Resume": resume, **extra}
     return self.packer.make_can_msg_safety("CRUISE_BUTTONS", 0, values)
 
   def _pcm_status_msg(self, enable):
@@ -55,9 +55,11 @@ class TestChryslerCuswSafety(common.CarSafetyTest, common.MotorTorqueSteeringSaf
       # resume only while controls allowed
       self.assertEqual(controls_allowed, self._tx(self._button_msg(resume=True)))
 
-      # can always cancel, unless resume is also set while disengaged
+      # can always cancel only when no other button is set
       self.assertTrue(self._tx(self._button_msg(cancel=True)))
-      self.assertEqual(controls_allowed, self._tx(self._button_msg(cancel=True, resume=True)))
+      self.assertFalse(self._tx(self._button_msg(cancel=True, resume=True)))
+      for other_btn in ("ACC_Accel", "ACC_Decel", "Cruise_OnOff", "ACC_OnOff"):
+        self.assertFalse(self._tx(self._button_msg(cancel=True, **{other_btn: True})))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-#include "cbmc_common.h"
+#include "opendbc/safety/tests/cbmc/cbmc_common.h"
 
 void proof_longitudinal_accel_checks(void) {
   safety.controls_allowed = nondet_bool();

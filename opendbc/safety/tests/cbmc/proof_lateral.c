@@ -1,4 +1,4 @@
-#include "cbmc_common.h"
+#include "opendbc/safety/tests/cbmc/cbmc_common.h"
 
 void proof_dist_to_meas_and_rt_limits(void) {
   const int MAX_RATE_UP = 15;

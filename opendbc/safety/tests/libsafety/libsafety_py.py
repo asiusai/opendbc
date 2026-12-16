@@ -76,7 +76,6 @@ ffi.cdef(cdef_from_files(safety_dir / "declarations.h", safety_dir / "ignition.h
 ffi.cdef("void mutation_set_active_mutant(int id);")
 
 ffi.cdef("extern SafetyCopy safety_a; extern SafetyCopy safety_b; extern bool safety_redundancy_fault; extern uint32_t ignition_can_cnt;")
-ffi.cdef("extern bool wake_on_can;")
 
 # cffi builds these from the C sources at load time, so there is nothing to check statically
 LibSafety = Any

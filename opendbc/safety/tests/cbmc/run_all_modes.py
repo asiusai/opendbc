@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Parallel CBMC verification runner across all 28 safety modes, brand TX proofs, and bug witnesses."""
+"""Parallel CBMC verification runner across all 28 safety modes and all 23 per-mode deep proof files."""
 import concurrent.futures
+import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,36 +33,55 @@ MODE_FNS = [
   "proof_mode_fwd_and_tick",
 ]
 
-BRAND_FNS = [
-  "proof_toyota_tx_safety",
-  "proof_honda_tx_safety",
-  "proof_hyundai_tx_safety",
-  "proof_hyundai_canfd_rx_and_tx_safety",
-  "proof_gm_tx_safety",
-  "proof_ford_tx_safety",
-  "proof_chrysler_subaru_mazda_nissan_rivian_tx_safety",
-  "proof_vw_mqb_mlb_pq_byd_mg_tx_safety",
-  "proof_body_tx_safety",
-]
-
-FIXED_BUG_FNS = [
-  "proof_fix_vw_meb_disengaged_steering",
-  "proof_fix_psa_torque_factor",
-  "proof_fix_hyundai_canfd_lka_long_0x50",
-  "proof_fix_toyota_lta_alt_brake",
-  "proof_fix_chrysler_cusw_cancel_resume",
-  "proof_fix_ignition_tesla_power_off",
-]
-
 CADICAL_RX_MODES = {
   "SAFETY_TOYOTA", "SAFETY_HONDA_NIDEC", "SAFETY_HONDA_BOSCH",
   "SAFETY_HYUNDAI", "SAFETY_GM",
 }
 
+# Modes enabled in release builds (without -DALLOW_DEBUG); run their init & release-gated TX checks in release mode too.
+RELEASE_ENABLED_MODE_FILES = {
+  "proof_body.c",
+  "proof_chrysler.c",
+  "proof_elm327.c",
+  "proof_ford.c",
+  "proof_gm.c",
+  "proof_honda.c",
+  "proof_hyundai.c",
+  "proof_hyundai_canfd.c",
+  "proof_rivian.c",
+  "proof_subaru.c",
+  "proof_tesla.c",
+  "proof_toyota.c",
+  "proof_volkswagen_mqb.c",
+}
+
+PROOF_FN_RE = re.compile(r"^void\s+(proof_[a-zA-Z0-9_]+)\s*\(\s*void\s*\)", re.MULTILINE)
+
+
+def discover_mode_proofs():
+  """Discover every proof_* function in modes/proof_*.c."""
+  jobs = []
+  mode_files = sorted(glob.glob(os.path.join(HERE, "modes", "proof_*.c")))
+  for path in mode_files:
+    fname = os.path.basename(path)
+    rel = os.path.join("modes", fname)
+    with open(path, encoding="utf-8") as f:
+      fns = PROOF_FN_RE.findall(f.read())
+    for fn in fns:
+      jobs.append((f"{fname[:-2]}::{fn}", rel, fn, ["-DALLOW_DEBUG"]))
+      if fname in RELEASE_ENABLED_MODE_FILES and (
+        fn.endswith("_init_and_config")
+        or "_tx_whitelist" in fn
+        or "_tx_longitudinal" in fn
+        or "_tx_acc" in fn
+      ):
+        jobs.append((f"{fname[:-2]}::{fn}[release]", rel, fn, []))
+  return jobs
+
 
 def run_cbmc(label, src, fn, extra_flags, timeout_s=300):
   cmd = [
-    CBMC, f"-I{ROOT}", "-DALLOW_DEBUG", "--object-bits", "10",
+    CBMC, f"-I{ROOT}", "--object-bits", "10",
     "--unwinding-assertions", "--unwind", "65",
     "--unwindset", "safety_states_equal.0:1024",
     "--float-div-by-zero-check", "--nan-check", "--float-overflow-check",
@@ -72,7 +93,7 @@ def run_cbmc(label, src, fn, extra_flags, timeout_s=300):
   try:
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout_s)
     dt = time.monotonic() - t0
-    fails = [l for l in r.stdout.splitlines() if "FAILURE" in l or "error:" in l]
+    fails = [line for line in r.stdout.splitlines() if "FAILURE" in line or "error:" in line]
     return (label, r.returncode, dt, fails)
   except subprocess.TimeoutExpired:
     return (label, 124, float(timeout_s), ["TIMEOUT"])
@@ -85,47 +106,45 @@ def main() -> int:
 
   for mode in ALL_MODES:
     for fn in MODE_FNS:
-      # Hyundai CAN-FD CRC-16 RX UB is checked directly in proof_hyundai_canfd_rx_and_tx_safety
+      # Hyundai CAN-FD CRC-16 RX UB across lengths 8/16/24/32 is verified in modes/proof_hyundai_canfd.c
       if mode == "SAFETY_HYUNDAI_CANFD" and fn == "proof_mode_rx_ub_and_invariants":
         continue
-      extra = [f"-DTEST_MODE={mode}"]
+      extra = ["-DALLOW_DEBUG", f"-DTEST_MODE={mode}"]
       if fn == "proof_mode_rx_ub_and_invariants" and mode in CADICAL_RX_MODES:
         extra += ["--sat-solver", "cadical"]
-      jobs.append((f"{mode}::{fn}", "proof_all_modes.c", fn, extra, "proof"))
+      jobs.append((f"{mode}::{fn}", "proof_all_modes.c", fn, extra))
 
-  for fn in BRAND_FNS:
-    jobs.append((f"brand::{fn}", "proof_brands.c", fn, [], "proof"))
+  jobs.extend(discover_mode_proofs())
 
-  for fn in FIXED_BUG_FNS:
-    jobs.append((f"fix::{fn}", "proof_fixed_bugs.c", fn, [], "proof"))
+  num_jobs = int(os.environ.get("NUM_JOBS", "1"))
+  job_id = int(os.environ.get("JOB_ID", "0"))
+  if num_jobs > 1:
+    jobs = jobs[job_id::num_jobs]
 
   results = {}
   with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
     fut_map = {
-      ex.submit(run_cbmc, label, src, fn, extra): (label, kind)
-      for label, src, fn, extra, kind in jobs
+      ex.submit(run_cbmc, label, src, fn, extra): label
+      for label, src, fn, extra in jobs
     }
     for fut in concurrent.futures.as_completed(fut_map):
-      label, kind = fut_map[fut]
-      results[label] = (kind, *fut.result())
+      label = fut_map[fut]
+      results[label] = fut.result()
 
   proof_pass = proof_fail = 0
-
-  print("== All-modes universal, brand & fixed-bug regression proofs ==")
-  for label, _, _, _, kind in jobs:
-    if kind != "proof":
-      continue
-    _, _, rc, dt, fails = results[label]
+  print(f"== Universal 28-mode sweep + all 23 per-mode deep suites ({len(jobs)} proofs) ==")
+  for label, _, _, _ in jobs:
+    _, rc, dt, fails = results[label]
     if rc == 0:
       proof_pass += 1
     else:
       proof_fail += 1
       print(f"  FAIL(rc={rc}) {label} ({dt:.1f}s)")
-      for l in fails[:6]:
-        print("    ", l)
+      for line in fails[:6]:
+        print("    ", line)
 
   print(f"Proofs: {proof_pass}/{proof_pass + proof_fail} PASS")
-  print(f"\nTotal wall time: {time.monotonic() - t_all:.1f}s")
+  print(f"Total wall time: {time.monotonic() - t_all:.1f}s")
   return 1 if proof_fail > 0 else 0
 
 

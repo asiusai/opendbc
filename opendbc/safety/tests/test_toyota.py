@@ -236,6 +236,14 @@ class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest
       self._rx(self._torque_meas_msg(0, 0))
       self.assertTrue(self._tx(self._lta_msg(1, 1, angle, 100)))
 
+    # A rejected 0x191 frame (e.g. bad torque_wind_down) must not advance desired_angle_last
+    self.safety.set_controls_allowed(True)
+    self._reset_speed_measurement(26.0)
+    self._reset_angle_measurement(10)
+    self._set_prev_desired_angle(10)
+    self.assertFalse(self._tx(self._lta_msg(1, 1, 9.5, 50)))
+    self.assertFalse(self._tx(self._lta_msg(1, 1, 9.4, 100)))
+
   def test_angle_measurements(self):
     """
     * Tests angle meas quality flag dictates whether angle measurement is parsed, and if rx is valid
@@ -273,8 +281,13 @@ class TestToyotaAltBrakeSafety(TestToyotaSafetyTorque):
     self.skipTest("new_mc DBC has no STEERING_LTA")
 
   def test_lta_with_alt_brake(self):
-    # Verify LTA | ALT_BRAKE installs the 0x224 brake RX check and disengages on brake press
+    # Verify LTA | ALT_BRAKE installs the 0x224 brake RX check (not 0x226), checks 0x260 quality flag, and disengages on brake press
     self.safety.set_safety_hooks(CarParams.SafetyModel.toyota, self.EPS_SCALE | ToyotaSafetyFlags.LTA | ToyotaSafetyFlags.ALT_BRAKE)
+    cfg = self.safety.safety_a.setup.current_safety_config
+    by_addr = {cfg.rx_checks[i].msg[0].addr: cfg.rx_checks[i].msg[0] for i in range(cfg.rx_checks_len)}
+    self.assertTrue(0x224 in by_addr)
+    self.assertFalse(0x226 in by_addr)
+    self.assertFalse(by_addr[0x260].ignore_quality_flag)
     self.safety.set_controls_allowed(True)
     self.assertTrue(self._rx(self._user_brake_msg(True)))
     self.assertFalse(self.safety.get_controls_allowed())

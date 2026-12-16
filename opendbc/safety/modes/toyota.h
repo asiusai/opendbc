@@ -270,11 +270,6 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
         tx = false;
       }
     } else {
-      // check angle rate limits and inactive angle
-      if (steer_angle_cmd_checks(lta_angle, steer_control_enabled, TOYOTA_ANGLE_STEERING_LIMITS)) {
-        tx = false;
-      }
-
       if (lta_request != lta_request2) {
         tx = false;
       }
@@ -295,6 +290,11 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
       }
 
       if (toyota_torque_over_limit(&safety.torque_meas, TOYOTA_LTA_MAX_MEAS_TORQUE) && (torque_wind_down != 0U)) {
+        tx = false;
+      }
+
+      // check angle rate limits and inactive angle only after stateless LTA checks pass
+      if (tx && steer_angle_cmd_checks(lta_angle, steer_control_enabled, TOYOTA_ANGLE_STEERING_LIMITS)) {
         tx = false;
       }
     }

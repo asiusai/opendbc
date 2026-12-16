@@ -5,28 +5,34 @@ Formal verification of `opendbc/safety` C code with [CBMC](https://github.com/di
 ## Run
 
 ```bash
-# Core + Ignition + Tesla deep suite (42 proofs)
+# Core + Ignition proofs (25 proofs)
 opendbc/safety/tests/cbmc/run_cbmc.sh
 
-# All 28 modes universal UB/invariant sweep + brand functional proofs + fixed-bug regressions (126 proofs)
+# Universal 28-mode sweep + all 23 independent per-mode deep suites
 python3 opendbc/safety/tests/cbmc/run_all_modes.py
 
 # Non-vacuity mutation check (6/6 killed)
 python3 opendbc/safety/tests/cbmc/check_mutations.py
 ```
 
-## What is proved
+## Layout
 
-Every harness runs with CBMC's undefined-behavior checks (`--bounds-check`, `--pointer-check`, `--div-by-zero-check`, `--signed-overflow-check`, `--undefined-shift-check`), `--float-div-by-zero-check`, and `--unwinding-assertions` (no truncated loops). The all-modes runner also enables `--nan-check` and `--float-overflow-check`.
+Every proof runs with CBMC's undefined-behavior checks (`--bounds-check`, `--pointer-check`, `--div-by-zero-check`, `--signed-overflow-check`, `--undefined-shift-check`), `--float-div-by-zero-check`, and `--unwinding-assertions` (no truncated loops). The all-modes runner also enables `--nan-check` and `--float-overflow-check`.
 
-1. **Core helpers (`proof_helpers.c`):** `safety_min_int`, `safety_max_int`, `safety_min_uint8`, `safety_clamp_int`, `safety_max_limit_check`, `safety_get_ts_elapsed`, `msg_matches`, `GET_BIT`, `GET_BYTES_LE`/`BE`/`64_LE`, `to_signed`, `sign_magnitude`, `from_offset`, `update_sample`, `crc8_update`, `safety_interpolate`.
-2. **Longitudinal (`proof_longitudinal.c`):** `longitudinal_accel_checks`, `longitudinal_speed_checks`, `longitudinal_gas_checks`, `longitudinal_brake_checks`.
-3. **Lateral (`proof_lateral.c`):** `dist_to_meas_check`, `rt_torque_rate_limit_check`, `steer_torque_cmd_checks`, `steer_angle_cmd_checks_vm` (exact IEEE-754 float vehicle model), and `steer_curvature_cmd_checks`.
-4. **Core state machine & redundancy (`proof_safety_core.c`):** `SAFETY_NOOUTPUT`/`SAFETY_SILENT`, `generic_rx_checks`, `pcm_cruise_check`, `speed_mismatch_check`, 3-tick heartbeat timeout, and dual-copy (`safety_a`/`safety_b`) equality + SEU bit-flip detection.
-5. **Ignition (`proof_ignition.c`):** Zero UB on arbitrary 64-byte packets, counter-progression checks on Tesla (`0x221`/`0x311`/`0x118`), Rivian, VW MEB, and PSA, plus Asius's Tesla gear/park/door ignition and `wake_on_can` gating.
-6. **Tesla deep proofs (`proof_tesla.c`):** Full release and `-DALLOW_DEBUG` proofs of Asius's Tesla fork (8 RX checks, `0x257` bit 34 gas pressed, `tesla_accel_checks`, 5 Nm instant override torque on `0x370`, any-nonzero `0x488` stock passthrough latch, TX whitelist, `relay_malfunction`, `tesla_autopark`, IEEE-754 ISO lateral accel/jerk, forwarding, 1 s stale tick, and end-to-end RX/tick-to-TX chains).
-7. **All 28 modes (`proof_all_modes.c`, `proof_brands.c`):** Zero UB (including NaN and float overflow), RX check table integrity for all 65,536 `param` values, TX whitelist & `relay_malfunction` enforcement, forwarding & 1 s stale tick invariants, and brand-specific actuation/limit checks — including Asius's Golf Mk6 PQ35 bus-1 mode (`FLAG_VOLKSWAGEN_PQ_PT_BUS_1 = 4`).
-8. **Fixed-bug regressions (`proof_fixed_bugs.c`):** VW MEB disengaged steering & wind-down curvature cap (`lateral.h`), PSA non-zero `TORQUE_FACTOR` (`modes/psa.h`), Hyundai CAN-FD `LKA_STEER_MSG | LONG` `0x50` gating (`modes/hyundai_canfd.h`), Toyota `LTA | ALT_BRAKE` (`modes/toyota.h`), Chrysler CUSW `ACC_Cancel | ACC_Resume` (`modes/chrysler_cusw.h`), and Tesla `VEHICLE_POWER_STATE_OFF` gear clearing (`ignition.h`).
+### Core proofs
+1. `proof_helpers.c`: `safety_min_int`, `safety_max_int`, `safety_min_uint8`, `safety_clamp_int`, `safety_max_limit_check`, `safety_get_ts_elapsed`, `msg_matches`, `GET_BIT`, `GET_BYTES_LE`/`BE`/`64_LE`, `to_signed`, `sign_magnitude`, `from_offset`, `update_sample`, `crc8_update`, `safety_interpolate`.
+2. `proof_longitudinal.c`: `longitudinal_accel_checks`, `longitudinal_speed_checks`, `longitudinal_gas_checks`, `longitudinal_brake_checks`.
+3. `proof_lateral.c`: `dist_to_meas_check`, `rt_torque_rate_limit_check`, `steer_torque_cmd_checks`, `steer_angle_cmd_checks_vm` (exact IEEE-754 float vehicle model), and `steer_curvature_cmd_checks`.
+4. `proof_safety_core.c`: `SAFETY_NOOUTPUT`/`SAFETY_SILENT`, `generic_rx_checks`, `pcm_cruise_check`, `speed_mismatch_check`, 3-tick heartbeat timeout, and dual-copy (`safety_a`/`safety_b`) equality + SEU bit-flip detection.
+5. `proof_ignition.c`: zero UB on arbitrary 64-byte packets and counter-progression checks on Tesla (`0x221`), Rivian, VW MEB, and PSA.
+6. `proof_all_modes.c`: universal 28-mode sweep covering init, RX check table integrity for all 65,536 `param` values, TX whitelist & `relay_malfunction` enforcement, forwarding, and 1 s stale-RX timeout.
+
+### Per-mode deep proofs (`modes/proof_<mode>.c`)
+Each of the 23 mode headers in `opendbc/safety/modes/` has its own dedicated proof file mirroring `opendbc/safety/tests/test_<mode>.py`:
+
+`body`, `byd`, `chrysler`, `chrysler_cusw`, `elm327`, `ford`, `gm`, `honda`, `hyundai`, `hyundai_canfd`, `mazda`, `mg`, `nissan`, `psa`, `rivian`, `subaru`, `subaru_preglobal`, `tesla`, `toyota`, `volkswagen_meb`, `volkswagen_mlb`, `volkswagen_mqb`, `volkswagen_pq`.
+
+Each mode suite verifies init/config flags (release and `ALLOW_DEBUG`), TX whitelist and `relay_malfunction`, steering/longitudinal/AEB/UDS/button actuation gating and limits, RX checksum/counter/quality-flag validation and disengage signals, forwarding rules and 1 s stale tick, end-to-end RX-to-TX chains, Asius fork specifics (Tesla gas on `0x257`, Golf Mk6 PQ35 bus-1 mode), and regressions for all fixed safety bugs (VW MEB disengaged steering & wind-down curvature cap, PSA non-zero `TORQUE_FACTOR`, Hyundai CAN-FD `LKA_STEER_MSG | LONG` + `ALT` `0x50`, Toyota `LTA | ALT_BRAKE` & rejected LTA `0x191` rate bypass, Honda Nidec rejected `0x1FA` AEB suppression, Ford rejected lateral `desired_last` poisoning, Nissan rejected `0x169` rate bypass, Chrysler CUSW `0x2FA` button masking).
 
 ## Scope & assumptions
 
