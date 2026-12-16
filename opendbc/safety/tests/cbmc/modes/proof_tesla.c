@@ -49,13 +49,8 @@ void proof_tesla_init_and_config(void) {
                    "RX checks within MAX_RX_CHECKS");
   __CPROVER_assert(safety_a.setup.current_safety_config.tx_msgs_len == 3, "3 Tesla TX messages");
   __CPROVER_assert(!safety_redundancy_fault && cbmc_copies_equal(), "copies equal after init");
-#ifdef ALLOW_DEBUG
   __CPROVER_assert(safety_a.setup.tesla_longitudinal == ((param & 1U) == 1U),
-                   "ALLOW_DEBUG longitudinal flag exact");
-#else
-  __CPROVER_assert(!safety_a.setup.tesla_longitudinal,
-                   "release build never enables tesla_longitudinal");
-#endif
+                   "longitudinal flag exact in debug and release builds");
 }
 
 void proof_tesla_tx_whitelist_relay_autopark(void) {
@@ -578,7 +573,7 @@ void proof_tesla_fwd_and_tick(void) {
 void proof_tesla_end_to_end_rx_then_tx(void) {
   // End-to-end multi-step chains using the public safety_*_hook API:
   // RX/tick fault or driver override -> subsequent TX actuation MUST be blocked.
-  uint16_t param = 1U;  // exercises longitudinal too under ALLOW_DEBUG
+  uint16_t param = 1U;  // exercises longitudinal
   __CPROVER_assert(set_safety_hooks(SAFETY_TESLA, param) == 0, "init succeeds");
   cbmc_timer_val = 500000U;
   tesla_set_all_rx_valid();
