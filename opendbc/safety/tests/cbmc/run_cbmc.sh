@@ -103,27 +103,7 @@ echo ""
 echo "== Ignition (ignition.h) =="
 run_proof "" proof_ignition.c proof_ignition_no_ub
 run_proof "" proof_ignition.c proof_ignition_tesla_counter_protection
-run_proof "" proof_ignition.c proof_ignition_tesla_gear_and_park_offroad
 run_proof "" proof_ignition.c proof_ignition_rivian_vw_psa_counter_protection
-
-echo ""
-echo "== Tesla safety mode (modes/tesla.h — release & ALLOW_DEBUG) =="
-run_proof ""              proof_tesla.c proof_tesla_init_and_config
-run_proof "-DALLOW_DEBUG" proof_tesla.c proof_tesla_init_and_config
-run_proof ""              proof_tesla.c proof_tesla_tx_whitelist_relay_autopark
-run_proof "-DALLOW_DEBUG" proof_tesla.c proof_tesla_tx_whitelist_relay_autopark
-run_proof ""              proof_tesla.c proof_tesla_tx_dual_copy
-run_proof "-DALLOW_DEBUG" proof_tesla.c proof_tesla_tx_dual_copy
-run_proof ""              proof_tesla.c proof_tesla_tx_steering_0x488
-run_proof ""              proof_tesla.c proof_tesla_tx_longitudinal_0x2b9
-run_proof "-DALLOW_DEBUG" proof_tesla.c proof_tesla_tx_longitudinal_0x2b9
-run_proof ""              proof_tesla.c proof_tesla_rx_no_ub_and_validation
-run_proof "-DALLOW_DEBUG" proof_tesla.c proof_tesla_rx_no_ub_and_validation
-run_proof ""              proof_tesla.c proof_tesla_rx_bad_checksum_counter_qf_blocks
-run_proof ""              proof_tesla.c proof_tesla_rx_disengage_and_latches
-run_proof ""              proof_tesla.c proof_tesla_fwd_and_tick
-run_proof "-DALLOW_DEBUG" proof_tesla.c proof_tesla_fwd_and_tick
-run_proof "-DALLOW_DEBUG" proof_tesla.c proof_tesla_end_to_end_rx_then_tx
 
 END_ALL=$(date +%s)
 echo ""

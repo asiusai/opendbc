@@ -272,6 +272,15 @@ class TestHondaNidecSafetyBase(HondaBase):
     self.assertTrue(self._rx(self._rx_brake_msg(0, aeb_req=0)))
     self.assertFalse(self.safety.get_honda_fwd_brake())
 
+    # A rejected brake TX (including while disengaged) must not poison honda_brake and suppress stock AEB forwarding
+    self.safety.set_controls_allowed(False)
+    self.assertTrue(self._tx(self._send_brake_msg(0)))
+    self.assertFalse(self._tx(self._send_brake_msg(self.MAX_BRAKE + 10)))
+    self.assertTrue(self._rx(self._rx_brake_msg(1, aeb_req=1)))
+    self.assertTrue(self.safety.get_honda_fwd_brake())
+    self.assertTrue(self._rx(self._rx_brake_msg(0, aeb_req=0)))
+    self.assertFalse(self.safety.get_honda_fwd_brake())
+
   def test_brake_safety_check(self):
     for fwd_brake in [False, True]:
       self.safety.set_honda_fwd_brake(fwd_brake)

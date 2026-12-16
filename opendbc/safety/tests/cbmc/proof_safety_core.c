@@ -1,4 +1,4 @@
-#include "cbmc_common.h"
+#include "opendbc/safety/tests/cbmc/cbmc_common.h"
 
 void proof_nooutput_and_silent_block_all_tx(void) {
   uint16_t mode = nondet_bool() ? SAFETY_NOOUTPUT : SAFETY_SILENT;

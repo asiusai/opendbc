@@ -356,6 +356,13 @@ class TestFordSafetyBase(common.CarSafetyTest):
     self.assertTrue(self._tx(self._lat_ctl_msg(True, 0, 0, max_delta_can / self.DEG_TO_CAN, 0)))
     self.assertTrue(self._tx(self._lat_ctl_msg(True, 0, 0, 2 * max_delta_can / self.DEG_TO_CAN, 0)))
 
+    # A frame rejected for non-zero path_offset/path_angle/curvature_rate must not advance desired_last
+    self._set_prev_desired_angle(0)
+    self.assertTrue(self._tx(self._lat_ctl_msg(True, 0, 0, 0, 0)))
+    step_curvature = (max_delta_can - 2) / self.DEG_TO_CAN
+    self.assertFalse(self._tx(self._lat_ctl_msg(True, 1, 0, step_curvature, 0)))
+    self.assertFalse(self._tx(self._lat_ctl_msg(True, 0, 0, 2 * step_curvature, 0)))
+
   def test_rt_limits(self):
     # send rate is limited over a rolling 250ms window split into two half-interval buckets
     self.safety.set_controls_allowed(True)

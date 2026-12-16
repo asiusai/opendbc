@@ -1,4 +1,4 @@
-#include "cbmc_common.h"
+#include "opendbc/safety/tests/cbmc/cbmc_common.h"
 
 // Helper: populate a valid Tesla checksum on any of Tesla's 8 monitored RX messages.
 static void tesla_set_valid_checksum(CANPacket_t *msg) {
@@ -493,7 +493,7 @@ void proof_tesla_rx_disengage_and_latches(void) {
 
     __CPROVER_assert(safety_rx_hook(&msg), "valid bus-2 0x488 accepted");
     __CPROVER_assert(safety_a.state.tesla_stock_lkas == (lkas_now && !controls_before),
-                     "stock car steering latches iff non-zero rising edge while disengaged");
+                     "stock car steering latches if and only if non-zero rising edge while disengaged");
   } else {
     // Asius fork: gas pressed comes from DI_speed (0x257) bit 34 (DI_accelPedalPressed)
     safety_a.state.gas_pressed = false;

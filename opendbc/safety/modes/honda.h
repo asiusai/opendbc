@@ -176,8 +176,8 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
 
   // BRAKE: safety check (nidec)
   if (msg_matches(msg, 0x1FAU, bus_pt)) {
-    safety.honda_brake = GET_BYTES_BE(msg, 0, 2) >> 6;
-    if (longitudinal_brake_checks((int)safety.honda_brake, HONDA_NIDEC_LONG_LIMITS)) {
+    uint32_t brake = GET_BYTES_BE(msg, 0, 2) >> 6;
+    if (longitudinal_brake_checks((int)brake, HONDA_NIDEC_LONG_LIMITS)) {
       tx = false;
     }
     if (safety.honda_fwd_brake) {
@@ -190,6 +190,10 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
     bool aeb_status = (msg->data[5] & 0x3U) != 0U;  // AEB_STATUS
     if (aeb_req || aeb_req_2 || aeb_status) {
       tx = false;
+    }
+
+    if (tx) {
+      safety.honda_brake = brake;
     }
   }
 

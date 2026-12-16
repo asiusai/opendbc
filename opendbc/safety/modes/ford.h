@@ -232,8 +232,7 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
 
     // Check angle error and steer_control_enabled
     int desired_curvature = from_offset(raw_curvature, FORD_INACTIVE_CURVATURE);  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
-    const bool curvature_violation = steer_curvature_cmd_checks(desired_curvature, 0, steer_control_enabled, FORD_STEERING_LIMITS);
-    violation = violation || curvature_violation;
+    violation = violation || steer_curvature_cmd_checks(desired_curvature, 0, steer_control_enabled, FORD_STEERING_LIMITS);
 
     if (violation) {
       tx = false;
@@ -254,8 +253,7 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
 
     // Check angle error and steer_control_enabled
     int desired_curvature = from_offset(raw_curvature, FORD_INACTIVE_CURVATURE);  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
-    const bool curvature_violation = steer_curvature_cmd_checks(desired_curvature, 0, steer_control_enabled, FORD_STEERING_LIMITS);
-    violation = violation || curvature_violation;
+    violation = violation || steer_curvature_cmd_checks(desired_curvature, 0, steer_control_enabled, FORD_STEERING_LIMITS);
 
     if (violation) {
       tx = false;

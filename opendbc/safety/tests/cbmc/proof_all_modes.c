@@ -1,4 +1,4 @@
-#include "cbmc_common.h"
+#include "opendbc/safety/tests/cbmc/cbmc_common.h"
 
 #ifndef TEST_MODE
 #define TEST_MODE SAFETY_TOYOTA
