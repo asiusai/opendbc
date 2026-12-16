@@ -83,6 +83,14 @@ class TestNissanSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         should_tx = raw * 0.01 <= CarControllerParams.LKAS_MAX_TORQUE
         self.assertEqual(should_tx, self._tx(self.packer.make_can_msg_safety("LKAS", 0, values)), raw)
 
+    # A rejected MAX_TORQUE > 1.0 Nm frame must not advance desired_angle_last
+    self.safety.set_controls_allowed(True)
+    self._reset_speed_measurement(20.0)
+    self._reset_angle_measurement(1.0)
+    self._set_prev_desired_angle(1.0)
+    self.assertFalse(self._tx(self.packer.make_can_msg_safety("LKAS", 0, {"DESIRED_ANGLE": 1.15, "LKA_ACTIVE": 1, "MAX_TORQUE": 1.5})))
+    self.assertFalse(self._tx(self.packer.make_can_msg_safety("LKAS", 0, {"DESIRED_ANGLE": 1.25, "LKA_ACTIVE": 1, "MAX_TORQUE": 1.0})))
+
 
 class TestNissanSafetyAltEpsBus(TestNissanSafety):
   """Altima uses different buses"""

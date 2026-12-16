@@ -268,7 +268,7 @@ static bool steer_curvature_cmd_checks(int desired_curvature, int steer_power, b
 
   speed_mismatch_check(vehicle_speed_ms(safety.vehicle_speed_2.values[0]));
 
-  if (steer_control_enabled && (safety.controls_allowed || (limits.max_steer_power != 0))) {
+  if (steer_control_enabled) {
     // *** absolute curvature cap ***
     const bool curvature_limit_violation = safety_max_limit_check(desired_curvature, limits.max_curvature, -limits.max_curvature);
 

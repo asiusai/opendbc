@@ -229,17 +229,19 @@ class TestHyundaiCanfdLKASteeringLongEV(hyundai_common.HyundaiLongitudinalBase, 
     def lkas_msg(torque, req):
       return self.packer.make_can_msg_safety("LKAS", 0, {"StrTqReqVal": torque, "ActToiSta": req})
 
-    self.safety.set_controls_allowed(False)
-    self.assertTrue(self._tx(lkas_msg(0, 0)))
-    self.assertFalse(self._tx(lkas_msg(1, 0)))
-    self.assertFalse(self._tx(lkas_msg(0, 1)))
-    self.assertFalse(self._tx(lkas_msg(self.MAX_TORQUE_LOOKUP[1][0], 1)))
+    for extra in (0, HyundaiSafetyFlags.CANFD_LKA_STEER_MSG_ALT):
+      self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM | extra)
+      self.safety.set_controls_allowed(False)
+      self.assertTrue(self._tx(lkas_msg(0, 0)))
+      self.assertFalse(self._tx(lkas_msg(1, 0)))
+      self.assertFalse(self._tx(lkas_msg(0, 1)))
+      self.assertFalse(self._tx(lkas_msg(self.MAX_TORQUE_LOOKUP[1][0], 1)))
 
-    self.safety.set_controls_allowed(True)
-    self.assertTrue(self._tx(lkas_msg(self.MAX_TORQUE_LOOKUP[1][0], 1)))
-    self.assertTrue(self._tx(lkas_msg(-self.MAX_TORQUE_LOOKUP[1][0], 1)))
-    self.assertFalse(self._tx(lkas_msg(self.MAX_TORQUE_LOOKUP[1][0] + 1, 1)))
-    self.assertFalse(self._tx(lkas_msg(-self.MAX_TORQUE_LOOKUP[1][0] - 1, 1)))
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._tx(lkas_msg(self.MAX_TORQUE_LOOKUP[1][0], 1)))
+      self.assertTrue(self._tx(lkas_msg(-self.MAX_TORQUE_LOOKUP[1][0], 1)))
+      self.assertFalse(self._tx(lkas_msg(self.MAX_TORQUE_LOOKUP[1][0] + 1, 1)))
+      self.assertFalse(self._tx(lkas_msg(-self.MAX_TORQUE_LOOKUP[1][0] - 1, 1)))
 
 
 # Tests longitudinal for ICE, hybrid, EV cars with LFA steering

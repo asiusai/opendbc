@@ -1,4 +1,4 @@
-#include "cbmc_common.h"
+#include "opendbc/safety/tests/cbmc/cbmc_common.h"
 
 void proof_min_max_clamp(void) {
   int a = nondet_int();
@@ -124,8 +124,8 @@ void proof_signed_conversions(void) {
   uint32_t raw = nondet_uint32_t();
   int offset = nondet_int();
   __CPROVER_assume(raw <= 0x3FFFFFFFU && offset >= -0x3FFFFFFF && offset <= 0x3FFFFFFF);
-  int fo = from_offset(raw, offset);
-  __CPROVER_assert(fo == (int)raw - offset, "from_offset exact");
+  int off = from_offset(raw, offset);
+  __CPROVER_assert(off == (int)raw - offset, "from_offset exact");
 }
 
 void proof_update_sample(void) {
