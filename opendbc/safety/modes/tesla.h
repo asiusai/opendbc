@@ -312,11 +312,9 @@ static safety_config tesla_init(uint16_t param) {
     {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},  // APS_eacMonitor
   };
 
-  SAFETY_UNUSED(param);
-#ifdef ALLOW_DEBUG
+  // openpilot longitudinal is enabled in release builds too (Asius)
   const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
   safety_setup.tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
-#endif
 
   // we need to assume Autopark/Summon on startup since DI_state is a low freq msg.
   // this is so that we don't fault if starting while these systems are active
