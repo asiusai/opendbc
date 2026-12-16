@@ -79,11 +79,25 @@ def discover_mode_proofs():
   return jobs
 
 
+UNWINDSET = ",".join([
+  "safety_states_equal.0:1024",
+  "get_addr_check_index.1:13",
+  "tick_copy.0:13",
+  "set_all_rx_valid_generic.0:13",
+  "proof_mode_init.1:13",
+  "rx_hook_copy.0:30",
+  "tx_msg_safety_check.0:30",
+  "fwd_hook_copy.0:30",
+  "proof_mode_rx_ub_and_invariants.0:30",
+  "proof_mode_fwd_and_tick.0:30",
+])
+
+
 def run_cbmc(label, src, fn, extra_flags, timeout_s=300):
   cmd = [
     CBMC, f"-I{ROOT}", "--object-bits", "10",
     "--unwinding-assertions", "--unwind", "65",
-    "--unwindset", "safety_states_equal.0:1024",
+    "--unwindset", UNWINDSET,
     "--float-div-by-zero-check", "--nan-check", "--float-overflow-check",
     "--verbosity", "4",
     *extra_flags,
@@ -104,8 +118,8 @@ def main() -> int:
   t_all = time.monotonic()
   jobs = []
 
-  for mode in ALL_MODES:
-    for fn in MODE_FNS:
+  for fn in MODE_FNS:
+    for mode in ALL_MODES:
       # Hyundai CAN-FD CRC-16 RX UB across lengths 8/16/24/32 is verified in modes/proof_hyundai_canfd.c
       if mode == "SAFETY_HYUNDAI_CANFD" and fn == "proof_mode_rx_ub_and_invariants":
         continue
@@ -143,6 +157,8 @@ def main() -> int:
       for line in fails[:6]:
         print("    ", line)
 
+  slowest = sorted(results.values(), key=lambda x: x[2], reverse=True)[:5]
+  print("Slowest proofs:", ", ".join(f"{lbl} ({dt:.1f}s)" for lbl, _, dt, _ in slowest))
   print(f"Proofs: {proof_pass}/{proof_pass + proof_fail} PASS")
   print(f"Total wall time: {time.monotonic() - t_all:.1f}s")
   return 1 if proof_fail > 0 else 0
