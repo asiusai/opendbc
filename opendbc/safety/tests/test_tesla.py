@@ -5,6 +5,11 @@ import numpy as np
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.tesla.values import STEER_DISENGAGE_THRESHOLD, CarControllerParams, TeslaSafetyFlags
 from opendbc.car.tesla.carcontroller import get_safety_CP
+from opendbc.car.tesla.teslacan import (
+  BODY_CONTROLS_ADDR, TURN_INDICATOR_CANCEL, TURN_INDICATOR_LEFT, TURN_INDICATOR_NONE, TURN_INDICATOR_RIGHT,
+  TURN_REASON_CANCEL_MANUAL_BLINKER, TURN_REASON_COMMANDED_LANE_CHANGE, TURN_REASON_INTERSECTION, TURN_REASON_NONE,
+  body_controls_checksum,
+)
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.can import CANDefine
@@ -14,6 +19,7 @@ from opendbc.safety.tests.common import away_round, round_speed, speeds_within_d
 MSG_DAS_steeringControl = 0x488
 MSG_APS_eacMonitor = 0x27d
 MSG_DAS_Control = 0x2b9
+MSG_DAS_bodyControls = BODY_CONTROLS_ADDR
 
 
 def round_angle(apply_angle, can_offset=0):
@@ -431,6 +437,83 @@ class TestTeslaIgnition(common.CanIgnitionSafetyTest):
   def _ignition_msg(self, value, counter=None, bus=0):
     return self.packer.make_can_msg_safety("VCFRONT_LVPowerState", bus,
                                            {"VCFRONT_LVPowerStateCounter": counter, "VCFRONT_vehiclePowerState": value})
+
+
+class TeslaAutoBlinkersSafetyMixin:
+  def _body_controls_msg(self, request=TURN_INDICATOR_NONE, reason=TURN_REASON_NONE,
+                         hazard=0, bus=0, bad_checksum=False, counter=1):
+    dat = bytearray([0x01 | ((hazard & 0x03) << 2), 0x88 | (request & 0x07), 0x3E, 0x00,
+                     (reason & 0x1F) << 1, 0x00, (counter & 0x0F) << 4, 0x00])
+    cs = body_controls_checksum(dat)
+    dat[7] = (cs ^ 0xFF) if bad_checksum else cs
+    return common.make_msg(bus, MSG_DAS_bodyControls, 8, dat=bytes(dat))
+
+  def test_auto_blinker_tx_and_fwd(self):
+    # Requires controls_allowed for LEFT/RIGHT
+    self.safety.set_timer(1_000_000)
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_LEFT, TURN_REASON_COMMANDED_LANE_CHANGE)))
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_RIGHT, TURN_REASON_INTERSECTION)))
+    # CANCEL before any LEFT/RIGHT is rejected
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_CANCEL, TURN_REASON_CANCEL_MANUAL_BLINKER)))
+    # NONE when not owned is rejected
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_NONE, TURN_REASON_NONE)))
+    # Forward bus 2 0x3E9 when not owned
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, MSG_DAS_bodyControls))
+
+    # Engaged: bad checksum, hazard, invalid request, invalid reason all blocked
+    self.safety.set_controls_allowed(True)
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_LEFT, TURN_REASON_COMMANDED_LANE_CHANGE, bad_checksum=True)))
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_LEFT, TURN_REASON_COMMANDED_LANE_CHANGE, hazard=1)))
+    self.assertFalse(self._tx(self._body_controls_msg(4, TURN_REASON_COMMANDED_LANE_CHANGE)))
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_LEFT, 0)))
+
+    # Valid LEFT on bus 0 (reason 8) blocks bus 2 forwarding while owned < 750 ms
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_LEFT, TURN_REASON_COMMANDED_LANE_CHANGE, bus=0)))
+    self.assertEqual(-1, self.safety.safety_fwd_hook(2, MSG_DAS_bodyControls))
+
+    # Valid RIGHT on bus 1 (reason 9) works too
+    self.safety.set_timer(1_500_000)
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_RIGHT, TURN_REASON_INTERSECTION, bus=1)))
+
+    # Ownership expires after 750 ms -> bus 2 forwarding resumes
+    self.safety.set_timer(1_800_000)
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_RIGHT, TURN_REASON_INTERSECTION, bus=1)))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, MSG_DAS_bodyControls))
+
+    # Re-take bus 0 ownership, then disengage: CANCEL still allowed (up to 2 times within 3 s)
+    self.safety.set_timer(2_000_000)
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_RIGHT, TURN_REASON_COMMANDED_LANE_CHANGE, bus=0)))
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_CANCEL, 4, bus=0)))  # wrong cancel reason
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_CANCEL, TURN_REASON_CANCEL_MANUAL_BLINKER, bus=0)))
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_CANCEL, TURN_REASON_CANCEL_MANUAL_BLINKER, bus=0)))
+    # 3rd cancel blocked
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_CANCEL, TURN_REASON_CANCEL_MANUAL_BLINKER, bus=0)))
+
+    # NONE with bad reason rejected; NONE with reason 0 releases ownership and resumes forwarding
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_NONE, 1, bus=0)))
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_NONE, TURN_REASON_NONE, bus=0)))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, MSG_DAS_bodyControls))
+
+    # Cancel window expiration (> 3 s after last LEFT/RIGHT) rejects CANCEL even with 0 cancels used
+    self.safety.set_controls_allowed(True)
+    self.safety.set_timer(3_000_000)
+    self.assertTrue(self._tx(self._body_controls_msg(TURN_INDICATOR_LEFT, TURN_REASON_COMMANDED_LANE_CHANGE, bus=0)))
+    self.safety.set_timer(6_100_000)
+    self.assertFalse(self._tx(self._body_controls_msg(TURN_INDICATOR_CANCEL, TURN_REASON_CANCEL_MANUAL_BLINKER, bus=0)))
+
+
+class TestTeslaStockAutoBlinkersSafety(TeslaAutoBlinkersSafetyMixin, TestTeslaStockSafety):
+  SAFETY_PARAM = TeslaSafetyFlags.AUTO_BLINKERS
+  TX_MSGS = [[MSG_DAS_steeringControl, 0], [MSG_APS_eacMonitor, 0], [MSG_DAS_Control, 0],
+             [MSG_DAS_bodyControls, 0], [MSG_DAS_bodyControls, 1]]
+
+
+class TestTeslaLongitudinalAutoBlinkersSafety(TeslaAutoBlinkersSafetyMixin, TestTeslaLongitudinalSafety):
+  SAFETY_PARAM = TeslaSafetyFlags.LONG_CONTROL | TeslaSafetyFlags.AUTO_BLINKERS
+  TX_MSGS = [[MSG_DAS_steeringControl, 0], [MSG_APS_eacMonitor, 0], [MSG_DAS_Control, 0],
+             [MSG_DAS_bodyControls, 0], [MSG_DAS_bodyControls, 1]]
 
 
 if __name__ == "__main__":

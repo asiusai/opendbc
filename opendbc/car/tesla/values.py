@@ -111,6 +111,7 @@ class CarControllerParams:
 
 class TeslaSafetyFlags(IntFlag):
   LONG_CONTROL = 1
+  AUTO_BLINKERS = 4  # auto-blinker TX on DAS_bodyControls 0x3E9 (Asius)
 
   # deprecated flags
   DAS_STEERING_3_BIT_DEPRECATED = 2
@@ -120,6 +121,7 @@ class TeslaFlags(IntFlag):
   LONG_CONTROL = 1
   MISSING_DAS_SETTINGS = 4
   COOP_STEERING = 8  # driver torque moves the steering angle (Asius, set from the TeslaCoopSteering param)
+  AUTO_BLINKERS = 16  # nav auto-blinker control on DAS_bodyControls 0x3E9 (Asius, set from AutoBlinkers param)
 
   # deprecated flags
   # old 2-bit FW is now dashcammed

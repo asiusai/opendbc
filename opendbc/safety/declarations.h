@@ -336,6 +336,12 @@ typedef struct {
   // Only Summon is currently supported due to Autopark not setting Autopark state properly
   bool tesla_autopark;
   bool tesla_autopark_prev;
+  // Auto blinkers (DAS_bodyControls 0x3E9, gated by TESLA_FLAG_AUTO_BLINKERS)
+  bool tesla_body_owned;
+  uint32_t tesla_body_tx_ts;
+  bool tesla_body_req_seen;
+  uint32_t tesla_body_req_ts;
+  uint8_t tesla_body_cancels;
 
   bool volkswagen_set_button_prev;
   bool volkswagen_resume_button_prev;
@@ -380,6 +386,7 @@ typedef struct {
   bool subaru_pg_reversed_driver_torque;
 
   bool tesla_longitudinal;
+  bool tesla_auto_blinkers;
 
   bool toyota_secoc;
   bool toyota_alt_brake;

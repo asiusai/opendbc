@@ -3,6 +3,7 @@ from opendbc.can import CANPacker
 from opendbc.car import Bus
 from opendbc.car.lateral import apply_steer_angle_limits_vm
 from opendbc.car.interfaces import CarControllerBase
+from opendbc.car.tesla.auto_blinker import LEFT as BLINKER_LEFT, NONE as BLINKER_NONE, RIGHT as BLINKER_RIGHT
 from opendbc.car.tesla.coop_steering import CoopSteering
 from opendbc.car.tesla.teslacan import TeslaCAN
 from opendbc.car.tesla.values import CarControllerParams, TeslaFlags
@@ -68,6 +69,13 @@ class CarController(CarControllerBase):
       if CC.cruiseControl.cancel:
         cntr = (CS.das_control["DAS_controlCounter"] + 1) % 8
         can_sends.append(self.tesla_can.create_longitudinal_command(13, 0, cntr, CS.out.vEgo, False, True))
+
+    # Nav auto-blinkers (testing toggle AutoBlinkers)
+    if self.CP.flags & TeslaFlags.AUTO_BLINKERS:
+      want = BLINKER_NONE
+      if CC.leftBlinker != CC.rightBlinker:
+        want = BLINKER_LEFT if CC.leftBlinker else BLINKER_RIGHT
+      can_sends.extend(CS.auto_blinker.control(want, CC.latActive))
 
     # TODO: HUD control
     new_actuators = actuators.as_builder()

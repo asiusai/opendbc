@@ -3,6 +3,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
+from opendbc.car.tesla.auto_blinker import TeslaAutoBlinker
 from opendbc.car.tesla.values import DBC, CANBUS, GEAR_MAP, STEER_DISENGAGE_THRESHOLD, STEER_THRESHOLD, TeslaFlags
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -24,6 +25,7 @@ class CarState(CarStateBase):
     self.das_control = None
     self.prev_acc_state = 0
     self.cruise_override = False
+    self.auto_blinker = TeslaAutoBlinker()
 
   def update_autopark_state(self, autopark_state: str, cruise_enabled: bool):
     autopark_now = autopark_state in ("ACTIVE", "COMPLETE", "SELFPARK_STARTED")
@@ -112,8 +114,13 @@ class CarState(CarStateBase):
     ret.doorOpen = cp_party.vl["UI_warning"]["anyDoorOpen"] == 1
 
     # Blinkers
-    ret.leftBlinker = cp_party.vl["UI_warning"]["leftBlinkerBlinking"] in (1, 2)
-    ret.rightBlinker = cp_party.vl["UI_warning"]["rightBlinkerBlinking"] in (1, 2)
+    left_blinker = cp_party.vl["UI_warning"]["leftBlinkerBlinking"] in (1, 2)
+    right_blinker = cp_party.vl["UI_warning"]["rightBlinkerBlinking"] in (1, 2)
+    if self.CP.flags & TeslaFlags.AUTO_BLINKERS:
+      ret.leftBlinker, ret.rightBlinker = self.auto_blinker.filter_blinkers(left_blinker, right_blinker)
+    else:
+      ret.leftBlinker = left_blinker
+      ret.rightBlinker = right_blinker
 
     # Seatbelt
     ret.seatbeltUnlatched = cp_party.vl["UI_warning"]["buckleStatus"] != 1

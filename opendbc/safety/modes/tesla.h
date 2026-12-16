@@ -4,6 +4,9 @@
 #include "opendbc/safety/declarations.h"
 
 #define TESLA_STEERING_DISENGAGE_TORQUE 500  // 0.01 Nm, matches STEER_DISENGAGE_THRESHOLD
+#define TESLA_BODY_OWN_US 750000U            // hold stock 0x3E9 block this long after openpilot's last turn request
+#define TESLA_BODY_CANCEL_WINDOW_US 3000000U // allow CANCEL only this long after openpilot's last LEFT/RIGHT
+#define TESLA_BODY_CANCEL_MAX 2U             // max CANCEL frames after openpilot's last LEFT/RIGHT
 
 static uint8_t tesla_get_counter(const CANPacket_t *msg) {
   // default: 0x257, 0x145, 0x286, 0x311
@@ -32,8 +35,8 @@ static uint32_t tesla_get_checksum_byte(const uint32_t addr) {
   // default: 0x257, 0x145, 0x286, 0x311
   // Signal: DI_speedChecksum, ESP_statusChecksum, DI_locStatusChecksum, UI_warningChecksum
   uint32_t checksum_byte = 0U;
-  if ((addr == 0x370U) || (addr == 0x2b9U) || (addr == 0x155U)) {
-    // Signal: EPAS3S_sysStatusChecksum, DAS_controlChecksum, ESP_wheelRotationChecksum
+  if ((addr == 0x370U) || (addr == 0x2b9U) || (addr == 0x155U) || (addr == 0x3E9U)) {
+    // Signal: EPAS3S_sysStatusChecksum, DAS_controlChecksum, ESP_wheelRotationChecksum, DAS_bodyControlsChecksum
     checksum_byte = 7U;
   }
   if (addr == 0x488U) {
@@ -267,6 +270,56 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     }
   }
 
+  // DAS_bodyControls: openpilot auto-blinker control (gated by TESLA_FLAG_AUTO_BLINKERS)
+  if (msg->addr == 0x3E9U) {
+    const uint8_t hazard_req = (msg->data[0] >> 2) & 0x03U;  // DAS_hazardLightRequest
+    const uint8_t request = msg->data[1] & 0x07U;            // DAS_turnIndicatorRequest
+    const uint8_t reason = (msg->data[4] >> 1) & 0x1FU;      // DAS_turnIndicatorRequestReason
+    const bool is_turn = (request == 1U) || (request == 2U);
+    const bool is_cancel = (request == 3U);
+    const bool is_none = (request == 0U);
+
+    if ((msg->data[7] != tesla_compute_checksum(msg)) || (hazard_req != 0U)) {
+      violation = true;
+    }
+
+    if (is_turn) {
+      const bool valid_reason = (reason == 8U) || (reason == 9U);  // COMMANDED_LANE_CHANGE or INTERSECTION
+      if (!safety.controls_allowed || !valid_reason) {
+        violation = true;
+      }
+    } else if (is_cancel) {
+      const bool cancel_window = safety.tesla_body_req_seen &&
+                                 (safety_get_ts_elapsed(safety_ts, safety.tesla_body_req_ts) < TESLA_BODY_CANCEL_WINDOW_US);
+      if ((reason != 15U) || !cancel_window || (safety.tesla_body_cancels >= TESLA_BODY_CANCEL_MAX)) {
+        violation = true;
+      }
+    } else if (is_none) {
+      if ((reason != 0U) || !safety.tesla_body_owned) {
+        violation = true;
+      }
+    } else {
+      violation = true;
+    }
+
+    if (!violation) {
+      if (msg->bus == 0U) {
+        safety.tesla_body_owned = !is_none;
+        if (safety.tesla_body_owned) {
+          safety.tesla_body_tx_ts = safety_ts;
+        }
+      }
+      if (is_turn) {
+        safety.tesla_body_req_seen = true;
+        safety.tesla_body_req_ts = safety_ts;
+        safety.tesla_body_cancels = 0U;
+      }
+      if (is_cancel) {
+        safety.tesla_body_cancels += 1U;
+      }
+    }
+  }
+
   if (violation) {
     tx = false;
   }
@@ -293,6 +346,12 @@ static bool tesla_fwd_hook(int bus_num, int addr) {
       if (safety_setup.tesla_longitudinal && (addr == 0x2b9) && !safety.tesla_stock_aeb) {
         block_msg = true;
       }
+
+      // DAS_bodyControls: block stock frame on party bus while openpilot asserts a turn signal request
+      if ((addr == 0x3E9) && safety.tesla_body_owned &&
+          (safety_get_ts_elapsed(safety_ts, safety.tesla_body_tx_ts) < TESLA_BODY_OWN_US)) {
+        block_msg = true;
+      }
     }
   }
 
@@ -312,9 +371,27 @@ static safety_config tesla_init(uint16_t param) {
     {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},  // APS_eacMonitor
   };
 
-  // openpilot longitudinal is enabled in release builds too (Asius)
+  static const CanMsg TESLA_M3_Y_BLINKER_TX_MSGS[] = {
+    {0x488, 0, 4, .check_relay = true, .disable_static_blocking = true},   // DAS_steeringControl
+    {0x2b9, 0, 8, .check_relay = false},                                   // DAS_control (for cancel)
+    {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},   // APS_eacMonitor
+    {0x3E9, 0, 8, .check_relay = false},                                   // DAS_bodyControls (party bus)
+    {0x3E9, 1, 8, .check_relay = false},                                   // DAS_bodyControls (vehicle bus)
+  };
+
+  static const CanMsg TESLA_M3_Y_LONG_BLINKER_TX_MSGS[] = {
+    {0x488, 0, 4, .check_relay = true, .disable_static_blocking = true},  // DAS_steeringControl
+    {0x2b9, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_control
+    {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},  // APS_eacMonitor
+    {0x3E9, 0, 8, .check_relay = false},                                  // DAS_bodyControls (party bus)
+    {0x3E9, 1, 8, .check_relay = false},                                  // DAS_bodyControls (vehicle bus)
+  };
+
+  // openpilot longitudinal and auto-blinkers flags are honored in release builds too (Asius)
   const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
+  const uint16_t TESLA_FLAG_AUTO_BLINKERS = 4;
   safety_setup.tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
+  safety_setup.tesla_auto_blinkers = GET_FLAG(param, TESLA_FLAG_AUTO_BLINKERS);
 
   // we need to assume Autopark/Summon on startup since DI_state is a low freq msg.
   // this is so that we don't fault if starting while these systems are active
@@ -332,7 +409,13 @@ static safety_config tesla_init(uint16_t param) {
   };
 
   safety_config ret;
-  if (safety_setup.tesla_longitudinal) {
+  if (safety_setup.tesla_auto_blinkers) {
+    if (safety_setup.tesla_longitudinal) {
+      ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_LONG_BLINKER_TX_MSGS);
+    } else {
+      ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_BLINKER_TX_MSGS);
+    }
+  } else if (safety_setup.tesla_longitudinal) {
     ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_LONG_TX_MSGS);
   } else {
     ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_TX_MSGS);
