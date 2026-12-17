@@ -59,18 +59,17 @@ class TeslaAutoBlinker:
 
   def observe_can(self, can_packets: list[tuple[int, list[CanData]]]) -> None:
     for _, frames in can_packets:
-      for frame in frames:
-        if frame.address != BODY_CONTROLS_ADDR:
+      for address, dat, src in frames:
+        if address != BODY_CONTROLS_ADDR:
           continue
-        if frame.src not in (CANBUS.autopilot_party, CANBUS.vehicle):
+        if src not in (CANBUS.autopilot_party, CANBUS.vehicle):
           continue
-        dat = frame.dat
         if not body_controls_valid(dat):
           continue
         # Never copy a stock frame requesting hazards
         if ((dat[0] >> 2) & 0x03) != 0:
           continue
-        bus = self._vehicle if frame.src == CANBUS.vehicle else self._party
+        bus = self._vehicle if src == CANBUS.vehicle else self._party
         bus.dat = bytes(dat)
         bus.rx_frame = self.frame
         bus.seq += 1
