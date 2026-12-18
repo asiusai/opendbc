@@ -166,7 +166,7 @@ void proof_tesla_tx_steering_0x488(void) {
 
   int desired_angle = from_offset(GET_BYTES_BE(&msg, 0, 2) & 0x7FFFU, 16384);
   uint8_t steer_control_type = msg.data[2] >> 5;
-  bool steer_enabled = (steer_control_type == 1U);
+  bool steer_enabled = (steer_control_type == 1U) || (steer_control_type == 2U);  // ANGLE_CONTROL or LANE_KEEP_ASSIST
   bool controls_before = safety_a.state.controls_allowed;
   bool relay_before = safety_a.state.relay_malfunction;
   bool autopark_before = safety_a.state.tesla_autopark;
@@ -185,13 +185,13 @@ void proof_tesla_tx_steering_0x488(void) {
   if (relay_before || autopark_before || stock_lkas_before) {
     __CPROVER_assert(!allowed, "relay/autopark/stock_lkas blocks 0x488 TX");
   }
-  // Rule 2: Only steer_control_type 0 (NONE) and 1 (ANGLE_CONTROL) may ever pass
-  if (steer_control_type != 0U && steer_control_type != 1U) {
-    __CPROVER_assert(!allowed, "invalid steer_control_type (LKAS/ELK/FSD) blocked");
+  // Rule 2: Only steer_control_type 0 (NONE), 1 (ANGLE_CONTROL) and 2 (LANE_KEEP_ASSIST) may ever pass
+  if (steer_control_type != 0U && !steer_enabled) {
+    __CPROVER_assert(!allowed, "invalid steer_control_type (ELK/FSD) blocked");
   }
   // Rule 3: No active steering when controls are disallowed
   if (!controls_before && steer_enabled) {
-    __CPROVER_assert(!allowed, "ANGLE_CONTROL blocked when controls disallowed");
+    __CPROVER_assert(!allowed, "active steering blocked when controls disallowed");
   }
   // Rule 4: Inactive steering must track measured angle within +/-1
   if (steer_control_type == 0U && (desired_angle > max_inact || desired_angle < min_inact)) {
@@ -211,7 +211,7 @@ void proof_tesla_tx_steering_0x488(void) {
   }
   // Rule 7: Non-vacuity — a clean 0-deg active command while engaged MUST be allowed
   if (controls_before && !relay_before && !autopark_before && !stock_lkas_before &&
-      steer_control_type == 1U && desired_angle == 0 && angle_last_before == 0 && rt_msgs_before == 0U) {
+      steer_enabled && desired_angle == 0 && angle_last_before == 0 && rt_msgs_before == 0U) {
     __CPROVER_assert(allowed, "valid active 0-deg command is allowed (non-vacuous)");
   }
   // Rule 8: Reset desired_angle_last when controls disallowed
