@@ -49,6 +49,9 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
   MIN_ACCEL = -3.48
   INACTIVE_ACCEL = 0.0
 
+  # DAS_steeringControlType for an active command: ANGLE_CONTROL, or LANE_KEEP_ASSIST with cooperative steering
+  STEER_CONTROL_TYPE = 1
+
   cnt_angle_cmd = 0
 
   def _get_steer_cmd_angle_max(self, speed):
@@ -65,7 +68,8 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
     self.steer_control_types = {d: v for v, d in self.define.dv["DAS_steeringControl"]["DAS_steeringControlType"].items()}
 
   def _angle_cmd_msg(self, angle: float, state: bool | int, increment_timer: bool = True, bus: int = 0):
-    values = {"DAS_steeringAngleRequest": angle, "DAS_steeringControlType": int(state)}
+    control_type = (self.STEER_CONTROL_TYPE if state else 0) if isinstance(state, bool) else state
+    values = {"DAS_steeringAngleRequest": angle, "DAS_steeringControlType": control_type}
     if increment_timer:
       self.safety.set_timer(self.cnt_angle_cmd * int(1e6 / self.LATERAL_FREQUENCY))
       self.__class__.cnt_angle_cmd += 1
@@ -230,11 +234,12 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
       self.assertEqual(self.LONGITUDINAL, self._tx(self._long_control_msg(0, acc_state=self.acc_states["ACC_ON"])))
 
   def test_steering_control_type(self):
-    # Only angle control is allowed (no LANE_KEEP_ASSIST, EMERGENCY_LANE_KEEP, or FSD)
+    # Only angle control and lane keep assist are allowed (no EMERGENCY_LANE_KEEP or FSD)
     self.safety.set_controls_allowed(True)
     for steer_control_type in range(8):
       should_tx = steer_control_type in (self.steer_control_types["NONE"],
-                                         self.steer_control_types["ANGLE_CONTROL"])
+                                         self.steer_control_types["ANGLE_CONTROL"],
+                                         self.steer_control_types["LANE_KEEP_ASSIST"])
       self.assertEqual(should_tx, self._tx(self._angle_cmd_msg(0, state=steer_control_type)))
 
   def test_stock_lkas_passthrough(self):
@@ -420,6 +425,11 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertFalse(self._tx(self._long_control_msg(set_speed=10, accel_limits=(-1.1, -0.6))))
     self.assertFalse(self._tx(self._long_control_msg(set_speed=0, accel_limits=(-0.6, -1.1))))
     self.assertFalse(self._tx(self._long_control_msg(set_speed=0, accel_limits=(-0.1, -0.1))))
+
+
+class TestTeslaLongitudinalLaneKeepSafety(TestTeslaLongitudinalSafety):
+  # Cooperative steering sends LANE_KEEP_ASSIST: the angle limits must be the same as for ANGLE_CONTROL
+  STEER_CONTROL_TYPE = 2
 
 
 class TestTeslaIgnition(common.CanIgnitionSafetyTest):

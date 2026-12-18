@@ -4,7 +4,8 @@ Tesla cooperative steering: driver torque moves the commanded steering angle.
 Port of the sunnypilot cooperative steering by dzid26 (dzid26/opendbc, branch vtb, 19b4ff27).
 Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors. MIT License.
 
-The steering type stays ANGLE_CONTROL. The output goes through the same angle limits as the Panda safety.
+The car controller sends LANE_KEEP_ASSIST with it: the EPS then lets the driver wind the wheel down without a snap back.
+The output goes through the same angle limits as the Panda safety.
 """
 import math
 import numpy as np
