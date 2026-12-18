@@ -8,6 +8,9 @@ from opendbc.car.tesla.teslacan import TeslaCAN
 from opendbc.car.tesla.values import CarControllerParams, SteerControlType, TeslaFlags
 from opendbc.car.vehicle_model import VehicleModel
 
+# The DBC zero of DAS_steeringAngleRequest is half a unit (0.05 deg) off raw 16384, the zero of the EPS and safety
+STEER_ANGLE_DBC_OFFSET = 0.05
+
 
 def get_safety_CP():
   # We use the TESLA_MODEL_Y platform for lateral limiting to match safety
@@ -48,7 +51,9 @@ class CarController(CarControllerBase):
         self.apply_angle_sent = self.coop_steering.update(self.apply_angle_last, lat_active, CS.out, self.VM)
         control_type = SteerControlType.LANE_KEEP_ASSIST
 
-      can_sends.append(self.tesla_can.create_steering_control(self.apply_angle_sent, lat_active, control_type))
+      # The EPS and safety then read exactly the limited angle
+      apply_angle_can = self.apply_angle_sent - STEER_ANGLE_DBC_OFFSET if lat_active else self.apply_angle_sent
+      can_sends.append(self.tesla_can.create_steering_control(apply_angle_can, lat_active, control_type))
 
     if self.frame % 10 == 0:
       can_sends.append(self.tesla_can.create_steering_allowed())
