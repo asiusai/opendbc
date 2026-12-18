@@ -5,7 +5,7 @@ from opendbc.car.lateral import apply_steer_angle_limits_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.tesla.coop_steering import CoopSteering
 from opendbc.car.tesla.teslacan import TeslaCAN
-from opendbc.car.tesla.values import CarControllerParams, TeslaFlags
+from opendbc.car.tesla.values import CarControllerParams, SteerControlType, TeslaFlags
 from opendbc.car.vehicle_model import VehicleModel
 
 
@@ -44,12 +44,14 @@ class CarController(CarControllerBase):
       self.apply_angle_last = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw, CS.out.steeringAngleDeg,
                                                           lat_active, CarControllerParams, self.VM)
 
-      # Cooperative steering: driver torque moves the sent angle
+      # Cooperative steering: driver torque moves the sent angle, and LANE_KEEP_ASSIST lets the driver wind the wheel down
       self.apply_angle_sent = self.apply_angle_last
+      control_type = SteerControlType.ANGLE_CONTROL
       if self.CP.flags & TeslaFlags.COOP_STEERING:
         self.apply_angle_sent = self.coop_steering.update(self.apply_angle_last, lat_active, CS.out, self.VM)
+        control_type = SteerControlType.LANE_KEEP_ASSIST
 
-      can_sends.append(self.tesla_can.create_steering_control(self.apply_angle_sent, lat_active))
+      can_sends.append(self.tesla_can.create_steering_control(self.apply_angle_sent, lat_active, control_type))
 
     if self.frame % 10 == 0:
       can_sends.append(self.tesla_can.create_steering_allowed())
