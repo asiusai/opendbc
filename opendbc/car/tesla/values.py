@@ -109,6 +109,11 @@ class CarControllerParams:
   JERK_RATE_UP = 1.0  # m/s^3 per second, maximum jerk ramp after a gas override
 
 
+class SteerControlType:
+  ANGLE_CONTROL = 1
+  LANE_KEEP_ASSIST = 2  # the EPS lets the driver wind the wheel down without a snap back (same as stock FSD)
+
+
 class TeslaSafetyFlags(IntFlag):
   LONG_CONTROL = 1
 
