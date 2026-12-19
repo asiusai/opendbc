@@ -21,7 +21,6 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.apply_angle_last = 0
     self.apply_angle_sent = 0
-    self.lat_active = False
     self.coop_steering = CoopSteering()
     self.packer = CANPacker(dbc_names[Bus.party])
     self.tesla_can = TeslaCAN(CP, self.packer)
@@ -35,9 +34,7 @@ class CarController(CarControllerBase):
 
     # Wait until the override condition clears before steering.
     # Canceling is done on rising edge of CS.out.steeringDisengage and is handled generically with CC.cruiseControl.cancel
-    # Tesla angle signals are filtered: do not start steering while the wheel turns fast, or the first command lags.
-    self.lat_active = CC.latActive and not CS.out.steeringDisengage and (self.lat_active or abs(CS.out.steeringRateDeg) < 40.)
-    lat_active = self.lat_active
+    lat_active = CC.latActive and not CS.out.steeringDisengage
 
     if self.frame % 2 == 0:
       # Angular rate limit based on speed
@@ -60,8 +57,7 @@ class CarController(CarControllerBase):
     if self.CP.openpilotLongitudinalControl:
       if self.frame % 4 == 0:
         state = 13 if CC.cruiseControl.cancel else 4  # 4=ACC_ON, 13=ACC_CANCEL_GENERIC_SILENT
-        # No positive acceleration while openpilot does not steer
-        accel = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX if lat_active else 0.))
+        accel = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
         cntr = (self.frame // 4) % 8
         can_sends.append(self.tesla_can.create_longitudinal_command(state, accel, cntr, CS.out.vEgo, CC.longActive, CS.cruise_override))
 
