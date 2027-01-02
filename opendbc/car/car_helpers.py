@@ -102,7 +102,11 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
       hint_params = cached_params if cached_params is not None else prev_params
       if hint_params is not None and hint_params.brand != "mock" and len(hint_params.carFw) > 0 and \
          hint_params.carVin == VIN_UNKNOWN and not disable_fw_cache:
-        quick_fw = get_fw_versions(can_recv, can_send, set_obd_multiplexing, query_brand=hint_params.brand)
+        # pandad's sendcan subscriber polls with a 100 ms timeout; retry once if the first query lands before it reconnects.
+        for _ in range(2):
+          quick_fw = get_fw_versions(can_recv, can_send, set_obd_multiplexing, query_brand=hint_params.brand)
+          if quick_fw:
+            break
         exact_quick, quick_candidates = match_fw_to_car(quick_fw, VIN_UNKNOWN)
         if exact_quick and len(quick_candidates) == 1 and next(iter(quick_candidates)) == hint_params.carFingerprint:
           carlog.warning("Verified cached brand FW without OBD VIN query")
